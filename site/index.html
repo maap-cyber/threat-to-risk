@@ -1,0 +1,81 @@
+<!doctype html>
+<!--
+  Página provisional: solo comprueba que el pipeline publica datos.
+  En el siguiente paso se sustituye por el mapa 2D.
+-->
+<html lang="es">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Threat-to-Risk Dashboard · estado del pipeline</title>
+  <style>
+    body { font: 15px/1.5 system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; color: #1d1d1f; }
+    table { border-collapse: collapse; width: 100%; margin: 1rem 0 2rem; }
+    th, td { text-align: left; padding: .4rem .6rem; border-bottom: 1px solid #ddd; }
+    td.num { text-align: right; font-variant-numeric: tabular-nums; }
+    .ok { color: #1a7f37; } .error { color: #cf222e; }
+    small { color: #666; }
+  </style>
+</head>
+<body>
+  <h1>Threat-to-Risk Dashboard</h1>
+  <p id="meta">Cargando datos…</p>
+
+  <h2>Fuentes</h2>
+  <table>
+    <thead><tr><th>Fuente</th><th>Estado</th><th>Registros</th><th>IP válidas</th></tr></thead>
+    <tbody id="sources"></tbody>
+  </table>
+
+  <h2>Países con más infraestructura maliciosa</h2>
+  <table>
+    <thead><tr><th>País</th><th>IP</th></tr></thead>
+    <tbody id="countries"></tbody>
+  </table>
+
+  <small id="attribution"></small>
+
+  <script>
+    // Los datos de los feeds los escriben terceros (y potencialmente
+    // atacantes): se insertan siempre con textContent, nunca con innerHTML,
+    // para evitar inyección de HTML/JS (XSS).
+    function row(tbody, cells) {
+      const tr = tbody.insertRow();
+      for (const { text, cls } of cells) {
+        const td = tr.insertCell();
+        td.textContent = text;
+        if (cls) td.className = cls;
+      }
+    }
+
+    // cache: "no-store" evita que el navegador muestre un data.json antiguo.
+    fetch("data/data.json", { cache: "no-store" })
+      .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
+      .then((data) => {
+        const fecha = new Date(data.generated_at).toLocaleString("es-ES");
+        document.getElementById("meta").textContent =
+          `${data.summary.unique_ips} IP únicas · actualizado el ${fecha}`;
+
+        const sources = document.getElementById("sources");
+        for (const [name, s] of Object.entries(data.sources)) {
+          row(sources, [
+            { text: name },
+            { text: s.status, cls: s.status },
+            { text: s.raw_records, cls: "num" },
+            { text: s.ip_indicators, cls: "num" },
+          ]);
+        }
+
+        const countries = document.getElementById("countries");
+        for (const c of data.summary.by_country.slice(0, 10)) {
+          row(countries, [{ text: c.country }, { text: c.count, cls: "num" }]);
+        }
+
+        document.getElementById("attribution").textContent = data.attribution.join(" ");
+      })
+      .catch((err) => {
+        document.getElementById("meta").textContent = `No se pudo cargar data.json (${err.message}).`;
+      });
+  </script>
+</body>
+</html>

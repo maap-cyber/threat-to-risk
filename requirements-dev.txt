@@ -1,0 +1,4 @@
+# Dependencias de desarrollo: incluye las de ejecución y añade las de calidad
+-r requirements.txt
+pytest>=8.0
+ruff>=0.6

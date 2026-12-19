@@ -1,0 +1,19 @@
+# Dependabot abre pull requests cuando hay versiones nuevas.
+# Imprescindible al fijar acciones por SHA: sin él se quedarían obsoletas.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      acciones:
+        patterns: ["*"]
+
+  - package-ecosystem: pip
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      python:
+        patterns: ["*"]

@@ -1,0 +1,16 @@
+# Secretos
+.env
+
+# Bases de MaxMind: su licencia no permite redistribuirlas en un repo público
+data/geoip/
+*.mmdb
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# data.json se genera en CI (y en local al probar); no se versiona
+site/data/

@@ -1,0 +1,129 @@
+# Ingesta horaria de inteligencia de amenazas y publicación en GitHub Pages.
+#
+# Flujo:  descarga feeds -> geolocaliza -> genera site/data/data.json -> despliega site/
+#
+# Decisiones de diseño:
+# - data.json NO se commitea: se genera en cada ejecución y se publica como
+#   artefacto de Pages. Así el historial de Git no crece con ~8.700 commits/año.
+# - Si la ingesta falla (todas las fuentes caídas), el job falla y NO se
+#   despliega: Pages sigue sirviendo la última versión buena.
+# - Las acciones se fijan por SHA completo (no por etiqueta): una etiqueta se
+#   puede mover a código malicioso; un SHA es inmutable. Dependabot las
+#   mantiene actualizadas (ver .github/dependabot.yml).
+
+name: Ingesta y publicación
+
+on:
+  schedule:
+    # Cada hora en el minuto 17. Se evita el minuto 0 porque GitHub retrasa
+    # (o descarta) más ejecuciones a las horas en punto por la carga.
+    - cron: "17 * * * *"
+  # Botón "Run workflow" en la pestaña Actions, para ejecutarlo a mano.
+  workflow_dispatch:
+  # Republica al cambiar el frontend o el script, sin esperar a la hora siguiente.
+  push:
+    branches: [main]
+    paths:
+      - "site/**"
+      - "scripts/**"
+      - "requirements.txt"
+      - ".github/workflows/ingest.yml"
+
+# Mínimo privilegio: por defecto solo lectura. El job de despliegue amplía
+# únicamente los permisos que necesita.
+permissions:
+  contents: read
+
+# Evita dos despliegues simultáneos en Pages. No se cancela el que está en
+# curso para no dejar un despliegue a medias.
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Ingesta y empaquetado
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # No deja el token de GitHub guardado en .git: ningún paso posterior
+          # necesita hacer push.
+          persist-credentials: false
+
+      - name: Instalar Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Instalar dependencias
+        run: python -m pip install -r requirements.txt
+
+      # GeoLite2 se actualiza ~2 veces por semana y MaxMind limita las
+      # descargas. Se cachea en "cubos" de 3 días (igual que GEOIP_MAX_AGE_DAYS
+      # del script): como mucho, una descarga cada 3 días en vez de 24 al día.
+      - name: Calcular clave de caché de GeoLite2
+        id: geoip-key
+        run: echo "bucket=$(( $(date -u +%s) / 259200 ))" >> "$GITHUB_OUTPUT"
+
+      - name: Restaurar bases GeoLite2
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: data/geoip
+          key: geolite2-${{ steps.geoip-key.outputs.bucket }}
+          # Si no hay caché del cubo actual, se recupera la más reciente. El
+          # script decide por antigüedad si hace falta descargar de nuevo y,
+          # si MaxMind falla, sigue con esta copia.
+          restore-keys: geolite2-
+
+      - name: Ejecutar la ingesta
+        env:
+          # Los secretos solo se exponen a este paso, no a todo el job.
+          ABUSECH_AUTH_KEY: ${{ secrets.ABUSECH_AUTH_KEY }}
+          MAXMIND_ACCOUNT_ID: ${{ secrets.MAXMIND_ACCOUNT_ID }}
+          MAXMIND_LICENSE_KEY: ${{ secrets.MAXMIND_LICENSE_KEY }}
+        run: python scripts/ingest.py --download-geoip --output site/data/data.json
+
+      # Control de calidad antes de publicar: nunca se despliega un JSON roto.
+      - name: Validar data.json
+        run: |
+          python - <<'EOF'
+          import json, sys
+          with open("site/data/data.json", encoding="utf-8") as f:
+              data = json.load(f)
+          for key in ("schema_version", "generated_at", "sources", "summary", "points"):
+              if key not in data:
+                  sys.exit(f"data.json inválido: falta la clave '{key}'")
+          ok = [n for n, s in data["sources"].items() if s["status"] == "ok"]
+          print(f"Fuentes OK: {ok} · IP únicas: {data['summary']['unique_ips']}")
+          EOF
+
+      - name: Configurar GitHub Pages
+        uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6.0.0
+
+      - name: Empaquetar el sitio
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+
+  deploy:
+    name: Despliegue en Pages
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    # Permisos exclusivos del despliegue: escribir en Pages y obtener un token
+    # OIDC que demuestra a Pages que el artefacto viene de este workflow.
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Desplegar
+        id: deployment
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
