@@ -1,0 +1,231 @@
+/*
+ * Estilos del Threat-to-Risk Dashboard.
+ *
+ * Tema oscuro único (estética de centro de operaciones). Los colores se
+ * definen una sola vez como variables por ROL (superficie, texto, serie...),
+ * y el resto del CSS y el JavaScript usan esas variables, nunca hex sueltos.
+ *
+ * Paleta categórica validada para daltonismo (3 categorías como máximo en un
+ * mapa). Los colores de estado (operativo/caído/aviso) están reservados y
+ * siempre van acompañados de icono y texto: nunca transmiten nada solo con color.
+ */
+
+:root {
+  color-scheme: dark;
+
+  /* Superficies */
+  --page: #0b0b0b;
+  --surface: #191919;
+  --land: #2a2a2a;
+  --land-border: #3d3d3d;
+  --ocean: #111111;
+
+  /* Texto */
+  --text-primary: #efefef;
+  --text-secondary: #9c9c9c;
+
+  /* Líneas */
+  --hairline: #303030;
+  --border: rgba(255, 255, 255, 0.10);
+
+  /* Series categóricas (tipo de amenaza) */
+  --series-1: #338ced; /* C2 de botnet */
+  --series-2: #e76624; /* Distribución de malware */
+  --series-3: #00a888; /* Otros */
+
+  /* Barras de los rankings: neutras para no confundirse con las categorías del mapa */
+  --bar: #4a4a4a;
+
+  /* Estados (reservados) */
+  --status-good: #0aac23;
+  --status-warning: #fbb315;
+  --status-critical: #dc3c3d;
+
+  --radius: 8px;
+  --font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --mono: ui-monospace, "Cascadia Mono", "Consolas", monospace;
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  background: var(--page);
+  color: var(--text-primary);
+  font: 14px/1.5 var(--font);
+}
+
+h1 { font-size: 1.25rem; margin: 0; }
+h2 { font-size: 0.85rem; font-weight: 600; margin: 0 0 0.75rem; color: var(--text-secondary); text-transform: uppercase; letter-spacing: 0.04em; }
+
+/* --- Cabecera ------------------------------------------------------------ */
+
+.topbar {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 1rem;
+  flex-wrap: wrap;
+  padding: 1.25rem 1.5rem 0.75rem;
+}
+.subtitle { margin: 0.15rem 0 0; color: var(--text-secondary); }
+.freshness { margin: 0; color: var(--text-secondary); }
+.freshness.stale { color: var(--text-primary); }
+.freshness.stale::before { content: "⚠ "; color: var(--status-warning); }
+
+/* --- KPI ----------------------------------------------------------------- */
+
+.kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); /* 2 columnas en móvil */
+  gap: 0.75rem;
+  padding: 0 1.5rem 1rem;
+}
+.kpi {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 0.75rem 1rem;
+  display: flex;
+  flex-direction: column;
+}
+.kpi-value { font-size: 1.75rem; font-weight: 600; line-height: 1.2; }
+.kpi-label { color: var(--text-secondary); }
+
+/* --- Disposición principal ----------------------------------------------- */
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 0.75rem;
+  padding: 0 1.5rem 1rem;
+  align-items: start; /* Cada columna con su altura: sin huecos bajo el mapa */
+}
+@media (max-width: 960px) {
+  .layout { grid-template-columns: 1fr; }
+}
+
+.map-card, .panel {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.map-card { padding: 0.75rem; min-width: 0; }
+.side { display: flex; flex-direction: column; gap: 0.75rem; }
+.panel { padding: 1rem; }
+
+/* --- Filtros (encima del mapa, en una sola fila) ------------------------- */
+
+.map-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 1.5rem;
+  margin-bottom: 0.75rem;
+}
+.filter { border: 0; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 0.25rem 0.9rem; align-items: center; }
+.filter legend { float: left; margin-right: 0.6rem; color: var(--text-secondary); }
+.filter label { display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; white-space: nowrap; }
+.filter input { accent-color: var(--text-secondary); margin: 0; }
+.filter .count { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.map-count { margin: 0 0 0 auto; color: var(--text-secondary); }
+
+/* Muestra de color de la leyenda (12 px, con anillo para separarla del fondo) */
+.swatch {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  display: inline-block;
+  box-shadow: 0 0 0 2px var(--surface);
+  flex: none;
+}
+.swatch[data-cat="c2"] { background: var(--series-1); }
+.swatch[data-cat="dist"] { background: var(--series-2); }
+.swatch[data-cat="other"] { background: var(--series-3); }
+
+/* --- Mapa ---------------------------------------------------------------- */
+
+#map {
+  height: clamp(360px, 62vh, 680px);
+  border-radius: 6px;
+  background: var(--ocean);
+}
+.leaflet-container { background: var(--ocean); font: inherit; }
+.leaflet-control-attribution {
+  background: rgba(25, 25, 25, 0.85) !important;
+  color: var(--text-secondary) !important;
+}
+.leaflet-control-attribution a { color: var(--text-primary); }
+.leaflet-bar a {
+  background: var(--surface);
+  color: var(--text-primary);
+  border-bottom-color: var(--hairline);
+}
+.leaflet-bar a:hover { background: #262626; }
+.leaflet-bar a.leaflet-disabled { background: var(--surface); color: #555555; }
+
+.map-message {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+  padding: 1rem;
+  text-align: center;
+}
+.map-note { margin: 0.6rem 0 0; color: var(--text-secondary); font-size: 0.85rem; }
+
+/* Tooltip de cada punto */
+.leaflet-tooltip.threat-tip {
+  background: var(--surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+  padding: 0.6rem 0.75rem;
+  white-space: normal;
+  width: 260px;
+}
+.leaflet-tooltip.threat-tip::before { display: none; }
+.tip-ip { font-family: var(--mono); font-size: 0.95rem; font-weight: 600; margin: 0 0 0.25rem; }
+.tip-cat { display: flex; align-items: center; gap: 0.4rem; margin: 0 0 0.5rem; }
+.tip-grid { display: grid; grid-template-columns: auto 1fr; gap: 0.1rem 0.6rem; margin: 0; font-size: 0.85rem; }
+.tip-grid dt { color: var(--text-secondary); }
+.tip-grid dd { margin: 0; overflow-wrap: anywhere; }
+
+/* --- Rankings con barras horizontales ------------------------------------ */
+
+.bars { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.45rem; }
+.bars li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0.15rem 0.5rem; }
+.bars .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bars .value { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+.bars .track { grid-column: 1 / -1; height: 6px; }
+.bars .fill { height: 100%; background: var(--bar); border-radius: 0 3px 3px 0; min-width: 2px; }
+.empty { color: var(--text-secondary); }
+
+/* --- Tablas -------------------------------------------------------------- */
+
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 0.35rem 0.4rem; border-bottom: 1px solid var(--hairline); vertical-align: top; }
+th { color: var(--text-secondary); font-weight: 500; }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+
+.status { white-space: nowrap; }
+.status::before { margin-right: 0.3rem; font-weight: 700; }
+.status.ok::before { content: "✓"; color: var(--status-good); }
+.status.error::before { content: "✕"; color: var(--status-critical); }
+.status.empty::before { content: "○"; color: var(--text-secondary); }
+.status-note { display: block; color: var(--text-secondary); font-size: 0.8rem; }
+
+.table-view { margin-top: 0.75rem; }
+.table-view summary { cursor: pointer; color: var(--text-secondary); }
+.table-scroll { max-height: 360px; overflow: auto; margin-top: 0.5rem; }
+.table-scroll td:first-child { font-family: var(--mono); }
+.table-note { color: var(--text-secondary); font-size: 0.85rem; }
+
+/* --- Pie ----------------------------------------------------------------- */
+
+.footer { padding: 0 1.5rem 2rem; color: var(--text-secondary); font-size: 0.85rem; max-width: 1100px; }
+.footer p { margin: 0.4rem 0; }
+
+/* Foco visible para navegación con teclado */
+:focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; }

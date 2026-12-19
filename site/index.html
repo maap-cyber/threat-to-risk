@@ -1,81 +1,113 @@
 <!doctype html>
-<!--
-  Página provisional: solo comprueba que el pipeline publica datos.
-  En el siguiente paso se sustituye por el mapa 2D.
--->
 <html lang="es">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Threat-to-Risk Dashboard · estado del pipeline</title>
-  <style>
-    body { font: 15px/1.5 system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; color: #1d1d1f; }
-    table { border-collapse: collapse; width: 100%; margin: 1rem 0 2rem; }
-    th, td { text-align: left; padding: .4rem .6rem; border-bottom: 1px solid #ddd; }
-    td.num { text-align: right; font-variant-numeric: tabular-nums; }
-    .ok { color: #1a7f37; } .error { color: #cf222e; }
-    small { color: #666; }
-  </style>
+  <title>Threat-to-Risk Dashboard · Mapa de infraestructura maliciosa</title>
+  <meta name="description" content="Mapa horario de infraestructura maliciosa a partir de feeds abiertos de abuse.ch, con capa de riesgo GRC.">
+
+  <!--
+    Content Security Policy: el navegador solo ejecutará scripts y cargará
+    estilos de este mismo sitio y de jsDelivr. Si alguien lograra inyectar
+    HTML a través de los datos de los feeds, no podría ejecutar JavaScript.
+  -->
+  <meta http-equiv="Content-Security-Policy"
+        content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' https://cdn.jsdelivr.net; img-src 'self' data:; connect-src 'self' https://cdn.jsdelivr.net; base-uri 'none'; form-action 'none'">
+
+  <!--
+    Librerías desde CDN con Subresource Integrity (SRI): el navegador comprueba
+    el hash y se niega a ejecutar el fichero si el CDN lo sirviera alterado.
+  -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"
+        integrity="sha384-sHL9NAb7lN7rfvG5lfHpm643Xkcjzp4jFvuavGOndn6pjVqS6ny56CAt3nsEVT4H"
+        crossorigin="anonymous">
+  <link rel="stylesheet" href="css/app.css">
 </head>
 <body>
-  <h1>Threat-to-Risk Dashboard</h1>
-  <p id="meta">Cargando datos…</p>
+  <header class="topbar">
+    <div>
+      <h1>Threat-to-Risk Dashboard</h1>
+      <p class="subtitle">Infraestructura maliciosa observada en fuentes abiertas · actualización horaria</p>
+    </div>
+    <p id="freshness" class="freshness" role="status">Cargando datos…</p>
+  </header>
 
-  <h2>Fuentes</h2>
-  <table>
-    <thead><tr><th>Fuente</th><th>Estado</th><th>Registros</th><th>IP válidas</th></tr></thead>
-    <tbody id="sources"></tbody>
-  </table>
+  <section class="kpis" aria-label="Indicadores principales">
+    <div class="kpi"><span class="kpi-value" id="kpi-ips">–</span><span class="kpi-label">IP maliciosas únicas</span></div>
+    <div class="kpi"><span class="kpi-value" id="kpi-countries">–</span><span class="kpi-label">Países</span></div>
+    <div class="kpi"><span class="kpi-value" id="kpi-sources">–</span><span class="kpi-label">Fuentes operativas</span></div>
+    <div class="kpi"><span class="kpi-value" id="kpi-corroborated">–</span><span class="kpi-label">IP en 2 o más fuentes</span></div>
+  </section>
 
-  <h2>Países con más infraestructura maliciosa</h2>
-  <table>
-    <thead><tr><th>País</th><th>IP</th></tr></thead>
-    <tbody id="countries"></tbody>
-  </table>
+  <main class="layout">
+    <section class="map-card" aria-label="Mapa">
+      <div class="map-toolbar">
+        <fieldset class="filter" id="filter-categories">
+          <legend>Tipo de amenaza</legend>
+        </fieldset>
+        <fieldset class="filter" id="filter-sources">
+          <legend>Fuente</legend>
+        </fieldset>
+        <p class="map-count" id="map-count" aria-live="polite"></p>
+      </div>
+      <div id="map" role="region" aria-label="Mapa mundial con la ubicación aproximada de cada IP"></div>
+      <p class="map-note">
+        Cada punto es la ubicación <strong>aproximada</strong> de una IP (GeoLite2), no un ataque.
+        Los puntos con borde claro aparecen en dos o más fuentes.
+      </p>
 
-  <small id="attribution"></small>
+      <details class="table-view">
+        <summary>Ver los datos en tabla</summary>
+        <div class="table-scroll">
+          <table>
+            <thead>
+              <tr><th>IP</th><th>Tipo</th><th>País</th><th>Proveedor (AS)</th><th>Malware</th><th>Fuentes</th></tr>
+            </thead>
+            <tbody id="points-table"></tbody>
+          </table>
+        </div>
+        <p class="table-note" id="table-note"></p>
+      </details>
+    </section>
 
-  <script>
-    // Los datos de los feeds los escriben terceros (y potencialmente
-    // atacantes): se insertan siempre con textContent, nunca con innerHTML,
-    // para evitar inyección de HTML/JS (XSS).
-    function row(tbody, cells) {
-      const tr = tbody.insertRow();
-      for (const { text, cls } of cells) {
-        const td = tr.insertCell();
-        td.textContent = text;
-        if (cls) td.className = cls;
-      }
-    }
+    <aside class="side" aria-label="Resumen">
+      <section class="panel">
+        <h2>Estado de las fuentes</h2>
+        <table class="sources">
+          <thead><tr><th>Fuente</th><th>Estado</th><th class="num">IP</th></tr></thead>
+          <tbody id="sources-table"></tbody>
+        </table>
+      </section>
+      <section class="panel">
+        <h2>Países con más IP</h2>
+        <ol class="bars" id="top-countries"></ol>
+      </section>
+      <section class="panel">
+        <h2>Familias de malware</h2>
+        <ol class="bars" id="top-malware"></ol>
+      </section>
+      <section class="panel">
+        <h2>Proveedores de hosting (AS)</h2>
+        <ol class="bars" id="top-asn"></ol>
+      </section>
+    </aside>
+  </main>
 
-    // cache: "no-store" evita que el navegador muestre un data.json antiguo.
-    fetch("data/data.json", { cache: "no-store" })
-      .then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.json(); })
-      .then((data) => {
-        const fecha = new Date(data.generated_at).toLocaleString("es-ES");
-        document.getElementById("meta").textContent =
-          `${data.summary.unique_ips} IP únicas · actualizado el ${fecha}`;
+  <footer class="footer">
+    <p id="attribution"></p>
+    <p>
+      Limitaciones: los feeds reflejan lo que la comunidad detecta y reporta, no todo lo que existe;
+      solo se incluyen IP (los dominios se descartan) y la geolocalización es aproximada.
+      Una IP en un país no implica que el atacante esté allí: suele ser un servidor alquilado o comprometido.
+    </p>
+  </footer>
 
-        const sources = document.getElementById("sources");
-        for (const [name, s] of Object.entries(data.sources)) {
-          row(sources, [
-            { text: name },
-            { text: s.status, cls: s.status },
-            { text: s.raw_records, cls: "num" },
-            { text: s.ip_indicators, cls: "num" },
-          ]);
-        }
-
-        const countries = document.getElementById("countries");
-        for (const c of data.summary.by_country.slice(0, 10)) {
-          row(countries, [{ text: c.country }, { text: c.count, cls: "num" }]);
-        }
-
-        document.getElementById("attribution").textContent = data.attribution.join(" ");
-      })
-      .catch((err) => {
-        document.getElementById("meta").textContent = `No se pudo cargar data.json (${err.message}).`;
-      });
-  </script>
+  <script src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"
+          integrity="sha384-cxOPjt7s7Iz04uaHJceBmS+qpjv2JkIHNVcuOrM+YHwZOmJGBXI00mdUXEq65HTH"
+          crossorigin="anonymous"></script>
+  <script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"
+          integrity="sha384-Ukv1p/xTma6P4/2bY5KzWBw+ydSpXmhCMtyciIQVDJ1RmOxtCYNMF1uXT9T63H67"
+          crossorigin="anonymous"></script>
+  <script src="js/app.js"></script>
 </body>
 </html>
