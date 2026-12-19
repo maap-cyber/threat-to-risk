@@ -1,4 +1,4 @@
 # Dependencias de ejecución de la ingesta (versiones mínimas probadas).
 # Las de desarrollo (tests, linter) están en requirements-dev.txt.
-requests>=2.32
-geoip2>=4.8
+requests>=2.34.2
+geoip2>=5.4.0
