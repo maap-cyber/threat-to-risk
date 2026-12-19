@@ -1,0 +1,12 @@
+{
+  "name": "threat-to-risk-dashboard",
+  "private": true,
+  "description": "Tests del frontend. No hay dependencias: se usa el runner nativo de Node (node --test).",
+  "type": "module",
+  "scripts": {
+    "test": "node --test \"tests/js/*.test.js\""
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

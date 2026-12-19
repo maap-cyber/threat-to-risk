@@ -1,29 +1,23 @@
 /**
- * Threat-to-Risk Dashboard: mapa 2D de infraestructura maliciosa.
+ * Threat-to-Risk Dashboard: orquestación de la página.
  *
- * Lee data/data.json (generado cada hora por scripts/ingest.py) y pinta:
- *   - un mapa Leaflet con un punto por IP, coloreado por tipo de amenaza;
- *   - filtros por tipo de amenaza y por fuente;
- *   - indicadores (KPI), estado de las fuentes y rankings;
- *   - una vista en tabla accesible con los mismos datos que el mapa.
+ * Responsabilidades de este módulo:
+ *   - cargar data/data.json;
+ *   - mantener el estado (filtros, vista activa, familia de arcos);
+ *   - pintar los indicadores, paneles y tabla;
+ *   - delegar el dibujo en Globe3D (globe3d.js) o Map2D (map2d.js).
  *
- * Seguridad: todos los textos que vienen de los feeds (nombres de malware,
- * proveedores, etiquetas...) los escriben terceros, y algunos podrían ser
- * atacantes. Por eso se insertan SIEMPRE con textContent (helper `el`) y
- * nunca con innerHTML, lo que impide la inyección de HTML/JS (XSS).
+ * La vista se refleja en la URL (#3d / #2d), de modo que un enlace
+ * compartido abre directamente la vista elegida.
  */
 
-"use strict";
-
-// ---------------------------------------------------------------------------
-// Configuración
-// ---------------------------------------------------------------------------
-
-const DATA_URL = "data/data.json";
-
-/** Contornos de países (Natural Earth 1:110m), con hash de integridad. */
-const WORLD_URL = "https://cdn.jsdelivr.net/npm/world-atlas@2.0.2/countries-110m.json";
-const WORLD_SRI = "sha384-yOCJ+8ShBm8UDqtAVtAvxTDDf4gXo5edxl/YG0FmVC5OTmqVLl7utuVGBDEeZWHf";
+import { buildFamilyLinks, mergeArcsByCountryPair } from "./families.js";
+import { Globe3D } from "./globe3d.js";
+import { Map2D } from "./map2d.js";
+import {
+  CATEGORIES, DATA_URL, SOURCE_LABELS, categoryOf, el, formatDate, numberFmt,
+  prefersReducedMotion, timeAgo,
+} from "./util.js";
 
 /** Horas a partir de las cuales los datos se consideran desactualizados. */
 const STALE_HOURS = 3;
@@ -31,223 +25,74 @@ const STALE_HOURS = 3;
 /** Máximo de filas en la vista de tabla (el DOM se resiente con miles). */
 const TABLE_LIMIT = 500;
 
-/**
- * Categorías del mapa. Un mapa no admite más de 3 colores distinguibles
- * para personas con daltonismo, así que los tipos de amenaza se agrupan.
- * El orden es la prioridad: una IP que es C2 y además distribuye malware
- * se clasifica como C2 (la amenaza más grave).
- */
-const CATEGORIES = [
-  { id: "c2", label: "C2 de botnet", cssVar: "--series-1", types: ["botnet_cc"] },
-  { id: "dist", label: "Distribución de malware", cssVar: "--series-2", types: ["malware_download", "payload_delivery"] },
-  { id: "other", label: "Otros", cssVar: "--series-3", types: [] },
-];
+/** Por debajo de este ancho se abre el 2D por defecto (más ligero en móvil). */
+const MOBILE_BREAKPOINT = 700;
 
-const SOURCE_LABELS = { feodo: "Feodo Tracker", urlhaus: "URLhaus", threatfox: "ThreatFox" };
+const ARCS_ALL = "__all";
+const ARCS_NONE = "__none";
 
-const numberFmt = new Intl.NumberFormat("es-ES");
-
-// ---------------------------------------------------------------------------
-// Utilidades
-// ---------------------------------------------------------------------------
-
-/**
- * Crea un elemento DOM de forma segura.
- * @param {string} tag Etiqueta HTML.
- * @param {{className?: string, text?: (string|number), attrs?: Object}} [opts]
- * @param {Node[]} [children]
- * @returns {HTMLElement}
- */
-function el(tag, opts = {}, children = []) {
-  const node = document.createElement(tag);
-  if (opts.className) node.className = opts.className;
-  if (opts.text !== undefined && opts.text !== null) node.textContent = String(opts.text);
-  for (const [key, value] of Object.entries(opts.attrs || {})) node.setAttribute(key, value);
-  for (const child of children) node.append(child);
-  return node;
-}
-
-/** Lee el valor de una variable CSS (el canvas de Leaflet necesita el color real). */
-function cssVar(name) {
-  return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-}
-
-/** Clasifica un punto en una de las categorías del mapa. */
-function categoryOf(point) {
-  for (const cat of CATEGORIES) {
-    if (cat.types.some((t) => point.threat_types.includes(t))) return cat;
-  }
-  return CATEGORIES[CATEGORIES.length - 1];
-}
-
-/** "hace 5 min", "hace 2 h"... */
-function timeAgo(date) {
-  const minutes = Math.round((Date.now() - date.getTime()) / 60000);
-  if (minutes < 1) return "hace un momento";
-  if (minutes < 60) return `hace ${minutes} min`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 48) return `hace ${hours} h`;
-  return `hace ${Math.round(hours / 24)} días`;
-}
-
-function formatDate(iso) {
-  return iso ? new Date(iso).toLocaleString("es-ES", { dateStyle: "short", timeStyle: "short" }) : "–";
-}
-
-// ---------------------------------------------------------------------------
-// Estado de la aplicación
-// ---------------------------------------------------------------------------
+const $ = (id) => document.getElementById(id);
 
 const state = {
   data: null,
-  points: [],                      // Puntos enriquecidos con su categoría
+  points: [],
   activeCategories: new Set(CATEGORIES.map((c) => c.id)),
   activeSources: new Set(),
-  map: null,
-  pointsLayer: null,
+  arcFamily: ARCS_ALL,
+  view: null,
+  globe: null,
+  map2d: null,
 };
 
 // ---------------------------------------------------------------------------
-// Mapa
+// Indicadores (KPI) con contador animado
 // ---------------------------------------------------------------------------
 
 /**
- * Corrige los polígonos que cruzan el antimeridiano (180°), como el extremo
- * oriental de Rusia o Fiyi. Sin esto, un salto de +179° a -179° se dibuja
- * como una franja horizontal que atraviesa todo el mapa. Se "desenrolla"
- * cada anillo sumando o restando 360° cuando dos vértices seguidos están a
- * más de 180° de distancia.
- * @param {GeoJSON.Feature} feature Se modifica in situ.
+ * Anima un número desde 0 hasta su valor final (efecto "contador").
+ * Respeta la preferencia de movimiento reducido del sistema.
  */
-function unwrapAntimeridian(feature) {
-  const { geometry } = feature;
-  if (!geometry) return;
-  const polygons = geometry.type === "Polygon" ? [geometry.coordinates] : geometry.coordinates;
-  for (const polygon of polygons) {
-    for (const ring of polygon) {
-      for (let i = 1; i < ring.length; i++) {
-        const delta = ring[i][0] - ring[i - 1][0];
-        if (delta > 180) ring[i][0] -= 360;
-        else if (delta < -180) ring[i][0] += 360;
-      }
-    }
+function animateCount(node, target, suffix = "") {
+  if (prefersReducedMotion() || target === 0) {
+    node.textContent = numberFmt.format(target) + suffix;
+    return;
   }
+  const duration = 900;
+  const start = performance.now();
+  const step = (now) => {
+    const progress = Math.min((now - start) / duration, 1);
+    const eased = 1 - (1 - progress) ** 3; // ease-out cúbico: rápido al inicio, frena al final
+    node.textContent = numberFmt.format(Math.round(target * eased)) + suffix;
+    if (progress < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
 }
 
-/** Crea el mapa base. No usa teselas de terceros: solo los contornos de países. */
-function createMap() {
-  const map = L.map("map", {
-    preferCanvas: true,      // Canvas en lugar de SVG: fluido con miles de puntos
-    worldCopyJump: true,
-    minZoom: 0,  // 0 permite ver el mundo entero en pantallas de móvil
-    maxZoom: 8,
-    zoomSnap: 0.5,
-    maxBounds: [[-85, -220], [85, 220]],
-  });
-  // Encuadra el mundo habitado (sin la Antártida) sea cual sea el ancho de pantalla.
-  map.fitBounds([[-55, -170], [75, 190]]);
-
-  map.attributionControl.setPrefix(false);
-  map.attributionControl.addAttribution("Contornos: Natural Earth · Geolocalización: MaxMind GeoLite2");
-
-  // Los países se cargan aparte: si el CDN falla, el mapa sigue mostrando los puntos.
-  fetch(WORLD_URL, { integrity: WORLD_SRI })
-    .then((response) => {
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return response.json();
-    })
-    .then((topology) => {
-      const countries = topojson.feature(topology, topology.objects.countries);
-      // La Antártida no aporta nada (no hay IP) y deforma la proyección.
-      countries.features = countries.features.filter((f) => f.properties.name !== "Antarctica");
-      countries.features.forEach(unwrapAntimeridian);
-      L.geoJSON(countries, {
-        interactive: false,
-        style: { color: cssVar("--land-border"), weight: 0.6, fillColor: cssVar("--land"), fillOpacity: 1 },
-      }).addTo(map).bringToBack();
-    })
-    .catch((error) => console.warn("No se pudieron cargar los contornos de países:", error));
-
-  state.pointsLayer = L.layerGroup().addTo(map);
-  return map;
-}
-
-/** Construye el contenido del tooltip de un punto (DOM seguro, sin innerHTML). */
-function buildTooltip(point) {
-  const place = [point.city, point.country].filter(Boolean).join(", ") || "Desconocida";
-  const rows = [
-    ["Ubicación", `${place} (±${point.accuracy_km ?? "?"} km)`],
-    ["Proveedor", point.as_org ? `${point.as_org} (AS${point.asn})` : "–"],
-    ["Malware", point.malware.join(", ") || "Sin familia asignada"],
-    ["Puertos", point.ports.join(", ") || "–"],
-    ["Fuentes", point.sources.map((s) => SOURCE_LABELS[s] || s).join(", ")],
-    ["Visto por 1.ª vez", formatDate(point.first_seen)],
-  ];
-  if (point.confidence !== null) rows.push(["Confianza", `${point.confidence} %`]);
-
-  const grid = el("dl", { className: "tip-grid" });
-  for (const [label, value] of rows) grid.append(el("dt", { text: label }), el("dd", { text: value }));
-
-  return el("div", {}, [
-    el("p", { className: "tip-ip", text: point.ip }),
-    el("p", { className: "tip-cat" }, [
-      el("span", { className: "swatch", attrs: { "data-cat": point.category.id } }),
-      el("span", { text: point.category.label }),
-    ]),
-    grid,
-  ]);
-}
-
-/** ¿El punto pasa los filtros activos? */
-function isVisible(point) {
-  return (
-    state.activeCategories.has(point.category.id) &&
-    point.sources.some((s) => state.activeSources.has(s))
-  );
-}
-
-/** Pinta (o repinta tras un filtro) los puntos visibles y la tabla. */
-function renderPoints() {
-  const surface = cssVar("--surface");
-  const corroboratedRing = cssVar("--text-primary");
-  const colors = Object.fromEntries(CATEGORIES.map((c) => [c.id, cssVar(c.cssVar)]));
-
-  state.pointsLayer.clearLayers();
-  const visible = state.points.filter(isVisible);
-
-  // Se dibujan primero los de menor prioridad para que los C2 queden encima.
-  const drawOrder = [...visible].sort(
-    (a, b) => CATEGORIES.indexOf(b.category) - CATEGORIES.indexOf(a.category),
-  );
-
-  for (const point of drawOrder) {
-    const corroborated = point.sources.length > 1;
-    L.circleMarker([point.lat, point.lon], {
-      radius: corroborated ? 6 : 4.5,
-      fillColor: colors[point.category.id],
-      fillOpacity: 0.9,
-      // Anillo de 2 px del color de la superficie: separa puntos superpuestos.
-      // Las IP corroboradas por varias fuentes llevan anillo claro.
-      color: corroborated ? corroboratedRing : surface,
-      weight: 2,
-    })
-      .bindTooltip(() => buildTooltip(point), { className: "threat-tip", direction: "top", offset: [0, -6] })
-      .addTo(state.pointsLayer);
+function renderHeader() {
+  const { data } = state;
+  const generated = new Date(data.generated_at);
+  const fresh = $("freshness");
+  fresh.textContent = `Actualizado ${timeAgo(generated)} (${formatDate(data.generated_at)})`;
+  if ((Date.now() - generated.getTime()) / 3600000 > STALE_HOURS) {
+    fresh.classList.add("stale");
+    fresh.textContent += ` · datos con más de ${STALE_HOURS} h de antigüedad`;
   }
 
-  document.getElementById("map-count").textContent =
-    `Mostrando ${numberFmt.format(visible.length)} de ${numberFmt.format(state.points.length)} IP`;
-  renderTable(visible);
+  const sources = Object.values(data.sources);
+  const ok = sources.filter((s) => s.status === "ok").length;
+  animateCount($("kpi-ips"), data.summary.unique_ips);
+  animateCount($("kpi-countries"), data.summary.by_country.length);
+  $("kpi-sources").textContent = `${ok} de ${sources.length}`;
+  animateCount($("kpi-corroborated"), state.points.filter((p) => p.sources.length > 1).length);
 }
 
 // ---------------------------------------------------------------------------
 // Filtros
 // ---------------------------------------------------------------------------
 
-/** Crea una casilla de filtro con su contador. */
-function filterCheckbox({ id, label, count, checked, swatch, onChange }) {
+function filterCheckbox({ id, label, count, swatch, onChange }) {
   const input = el("input", { attrs: { type: "checkbox", value: id } });
-  input.checked = checked;
+  input.checked = true;
   input.addEventListener("change", () => onChange(id, input.checked));
   const children = [input];
   if (swatch) children.push(el("span", { className: "swatch", attrs: { "data-cat": id } }));
@@ -255,58 +100,136 @@ function filterCheckbox({ id, label, count, checked, swatch, onChange }) {
   return el("label", {}, children);
 }
 
-function toggle(set, id, on) {
+function toggleFilter(set, id, on) {
   if (on) set.add(id);
   else set.delete(id);
-  renderPoints();
+  renderViews();
 }
 
 function renderFilters() {
-  const catBox = document.getElementById("filter-categories");
   for (const cat of CATEGORIES) {
-    const count = state.points.filter((p) => p.category === cat).length;
-    catBox.append(filterCheckbox({
-      id: cat.id, label: cat.label, count, checked: true, swatch: true,
-      onChange: (id, on) => toggle(state.activeCategories, id, on),
+    $("filter-categories").append(filterCheckbox({
+      id: cat.id,
+      label: cat.label,
+      count: state.points.filter((p) => p.category === cat).length,
+      swatch: true,
+      onChange: (id, on) => toggleFilter(state.activeCategories, id, on),
     }));
   }
-
-  const srcBox = document.getElementById("filter-sources");
   for (const [name, info] of Object.entries(state.data.sources)) {
     state.activeSources.add(name);
-    srcBox.append(filterCheckbox({
-      id: name, label: SOURCE_LABELS[name] || name, count: info.ip_indicators, checked: true,
-      onChange: (id, on) => toggle(state.activeSources, id, on),
+    $("filter-sources").append(filterCheckbox({
+      id: name,
+      label: SOURCE_LABELS[name] || name,
+      count: info.ip_indicators,
+      onChange: (id, on) => toggleFilter(state.activeSources, id, on),
     }));
   }
+  $("arc-family").addEventListener("change", (event) => {
+    state.arcFamily = event.target.value;
+    renderViews();
+  });
+}
+
+function visiblePoints() {
+  return state.points.filter(
+    (p) => state.activeCategories.has(p.category.id) && p.sources.some((s) => state.activeSources.has(s)),
+  );
+}
+
+/** Rellena el selector de familias conservando la selección si sigue existiendo. */
+function updateArcSelect(families) {
+  const select = $("arc-family");
+  const options = [
+    el("option", { text: `Todas (${families.length} familias)`, attrs: { value: ARCS_ALL } }),
+    ...families.map((f) => el("option", { text: `${f.name} · ${f.countries} países`, attrs: { value: f.name } })),
+    el("option", { text: "Ninguno", attrs: { value: ARCS_NONE } }),
+  ];
+  select.replaceChildren(...options);
+  const values = options.map((o) => o.value);
+  if (!values.includes(state.arcFamily)) state.arcFamily = ARCS_ALL;
+  select.value = state.arcFamily;
 }
 
 // ---------------------------------------------------------------------------
-// Paneles
+// Vistas (3D / 2D)
 // ---------------------------------------------------------------------------
 
-function renderHeader() {
-  const { data } = state;
-  const generated = new Date(data.generated_at);
-  const hours = (Date.now() - generated.getTime()) / 3600000;
-  const fresh = document.getElementById("freshness");
-  fresh.textContent = `Actualizado ${timeAgo(generated)} (${formatDate(data.generated_at)})`;
-  if (hours > STALE_HOURS) {
-    fresh.classList.add("stale");
-    fresh.textContent += ` · datos con más de ${STALE_HOURS} h de antigüedad`;
+/** Repinta la vista activa y la tabla con los filtros actuales. */
+function renderViews() {
+  const visible = visiblePoints();
+  $("map-count").textContent =
+    `Mostrando ${numberFmt.format(visible.length)} de ${numberFmt.format(state.points.length)} IP`;
+
+  const { families, arcs } = buildFamilyLinks(visible);
+  updateArcSelect(families);
+  const selectedArcs =
+    state.arcFamily === ARCS_ALL ? arcs
+      : state.arcFamily === ARCS_NONE ? []
+        : arcs.filter((a) => a.family === state.arcFamily);
+
+  if (state.view === "3d") state.globe.render(visible, mergeArcsByCountryPair(selectedArcs));
+  else state.map2d.render(visible);
+  renderTable(visible);
+}
+
+function showMessage(text) {
+  $("viz").replaceChildren(el("div", { className: "viz-message", text }));
+}
+
+/**
+ * Cambia de vista. El globo se crea la primera vez que se pide; si falla
+ * (sin WebGL, CDN bloqueado...), se vuelve al 2D y se desactiva el botón.
+ * @param {"3d"|"2d"} view
+ */
+async function setView(view) {
+  if (view === "3d" && !state.globe) {
+    $("view-status").textContent = "Cargando el globo…";
+    try {
+      state.globe = await Globe3D.create($("globe"));
+      $("view-status").textContent = "";
+    } catch (error) {
+      console.warn("Vista 3D no disponible:", error);
+      $("view-status").textContent = `Vista 3D no disponible (${error.message}). Se muestra el mapa 2D.`;
+      document.querySelector('[data-view="3d"]').disabled = true;
+      view = "2d";
+    }
+  }
+  if (view === "2d" && !state.map2d) {
+    $("map").hidden = false; // Leaflet necesita el contenedor visible al crearse.
+    state.map2d = new Map2D($("map"));
   }
 
-  const sources = Object.values(data.sources);
-  const ok = sources.filter((s) => s.status === "ok").length;
-  document.getElementById("kpi-ips").textContent = numberFmt.format(data.summary.unique_ips);
-  document.getElementById("kpi-countries").textContent = numberFmt.format(data.summary.by_country.length);
-  document.getElementById("kpi-sources").textContent = `${ok} de ${sources.length}`;
-  document.getElementById("kpi-corroborated").textContent =
-    numberFmt.format(state.points.filter((p) => p.sources.length > 1).length);
+  state.view = view;
+  $("globe").hidden = view !== "3d";
+  $("map").hidden = view !== "2d";
+  $("arc-control").hidden = view !== "3d";
+  $("note-3d").hidden = view !== "3d";
+  for (const button of document.querySelectorAll("[data-view]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.view === view));
+  }
+  history.replaceState(null, "", `#${view}`);
+
+  if (view === "3d") {
+    state.globe.onShow();
+  } else {
+    state.globe?.onHide();
+    state.map2d.onShow();
+  }
+  renderViews();
 }
 
+function initialView() {
+  const fromUrl = location.hash.slice(1);
+  if (fromUrl === "2d" || fromUrl === "3d") return fromUrl;
+  return window.innerWidth < MOBILE_BREAKPOINT ? "2d" : "3d";
+}
+
+// ---------------------------------------------------------------------------
+// Paneles laterales y tabla
+// ---------------------------------------------------------------------------
+
 function renderSources() {
-  const tbody = document.getElementById("sources-table");
   for (const [name, info] of Object.entries(state.data.sources)) {
     let cls = "ok";
     let label = "Operativa";
@@ -323,7 +246,7 @@ function renderSources() {
     }
     const status = el("td", {}, [el("span", { className: `status ${cls}`, text: label })]);
     if (note) status.append(el("span", { className: "status-note", text: note }));
-    tbody.append(el("tr", {}, [
+    $("sources-table").append(el("tr", {}, [
       el("td", { text: SOURCE_LABELS[name] || name }),
       status,
       el("td", { className: "num", text: numberFmt.format(info.ip_indicators) }),
@@ -331,13 +254,9 @@ function renderSources() {
   }
 }
 
-/**
- * Ranking con barras horizontales.
- * @param {string} id Id del <ol>.
- * @param {{name: string, count: number}[]} items Elementos ya ordenados.
- */
+/** Ranking con barras horizontales. */
 function renderBars(id, items) {
-  const list = document.getElementById(id);
+  const list = $(id);
   if (!items.length) {
     list.append(el("li", { className: "empty", text: "Sin datos" }));
     return;
@@ -367,21 +286,18 @@ function renderRankings() {
   renderBars("top-asn", summary.by_as_org.slice(0, 8).map((a) => ({ name: a.as_org, count: a.count })));
 }
 
-/** Vista en tabla: alternativa accesible al mapa con los mismos datos filtrados. */
+/** Vista en tabla: alternativa accesible con los mismos datos filtrados. */
 function renderTable(visible) {
-  const tbody = document.getElementById("points-table");
-  tbody.replaceChildren();
-  for (const p of visible.slice(0, TABLE_LIMIT)) {
-    tbody.append(el("tr", {}, [
-      el("td", { text: p.ip }),
-      el("td", { text: p.category.label }),
-      el("td", { text: p.country || "–" }),
-      el("td", { text: p.as_org || "–" }),
-      el("td", { text: p.malware.join(", ") || "–" }),
-      el("td", { text: p.sources.map((s) => SOURCE_LABELS[s] || s).join(", ") }),
-    ]));
-  }
-  document.getElementById("table-note").textContent =
+  const rows = visible.slice(0, TABLE_LIMIT).map((p) => el("tr", {}, [
+    el("td", { className: "mono", text: p.ip }),
+    el("td", { text: p.category.label }),
+    el("td", { text: p.country || "–" }),
+    el("td", { text: p.as_org || "–" }),
+    el("td", { text: p.malware.join(", ") || "–" }),
+    el("td", { text: p.sources.map((s) => SOURCE_LABELS[s] || s).join(", ") }),
+  ]));
+  $("points-table").replaceChildren(...rows);
+  $("table-note").textContent =
     visible.length > TABLE_LIMIT
       ? `Se muestran las primeras ${TABLE_LIMIT} de ${numberFmt.format(visible.length)} filas. El JSON completo está en ${DATA_URL}.`
       : "";
@@ -391,17 +307,7 @@ function renderTable(visible) {
 // Arranque
 // ---------------------------------------------------------------------------
 
-function showMapMessage(text) {
-  document.getElementById("map").replaceChildren(el("div", { className: "map-message", text }));
-}
-
 async function init() {
-  if (typeof L === "undefined") {
-    showMapMessage("No se pudo cargar la librería del mapa. Revisa tu conexión o desactiva el bloqueador de contenido.");
-    return;
-  }
-  state.map = createMap();
-
   let data;
   try {
     // no-store: evita que el navegador muestre un data.json en caché.
@@ -409,8 +315,8 @@ async function init() {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     data = await response.json();
   } catch (error) {
-    document.getElementById("freshness").textContent = "No se pudieron cargar los datos";
-    showMapMessage(`No se pudo cargar ${DATA_URL} (${error.message}).`);
+    $("freshness").textContent = "No se pudieron cargar los datos";
+    showMessage(`No se pudo cargar ${DATA_URL} (${error.message}).`);
     return;
   }
 
@@ -421,8 +327,16 @@ async function init() {
   renderFilters();
   renderSources();
   renderRankings();
-  renderPoints();
-  document.getElementById("attribution").textContent = data.attribution.join(" ");
+  $("attribution").textContent = data.attribution.join(" ");
+
+  for (const button of document.querySelectorAll("[data-view]")) {
+    button.addEventListener("click", () => setView(button.dataset.view));
+  }
+  if (typeof L === "undefined") {
+    showMessage("No se pudo cargar la librería del mapa. Revisa tu conexión o desactiva el bloqueador de contenido.");
+    return;
+  }
+  await setView(initialView());
 }
 
 init();

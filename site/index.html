@@ -10,9 +10,15 @@
     Content Security Policy: el navegador solo ejecutará scripts y cargará
     estilos de este mismo sitio y de jsDelivr. Si alguien lograra inyectar
     HTML a través de los datos de los feeds, no podría ejecutar JavaScript.
+
+    globe.gl inyecta tres bloques <style> propios. En lugar de permitir
+    cualquier estilo en línea ('unsafe-inline'), se autorizan solo esos
+    tres por su hash SHA-256, más el del bloque vacío (la librería crea cada
+    <style> vacío y le añade el texto después). Si se actualiza globe.gl, hay
+    que recalcular los hashes.
   -->
   <meta http-equiv="Content-Security-Policy"
-        content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' https://cdn.jsdelivr.net; img-src 'self' data:; connect-src 'self' https://cdn.jsdelivr.net; base-uri 'none'; form-action 'none'">
+        content="default-src 'self'; script-src 'self' https://cdn.jsdelivr.net; style-src 'self' https://cdn.jsdelivr.net 'sha256-GRFgt45UbKYCV14/Fqy6H9EB3zlAwSnH4xbsYt03Q6M=' 'sha256-9xjtvxMT1ApHlgn9ohbh2FNfvK5Tqtzy94BjfXBeMSY=' 'sha256-yfc2FhpkFR0EAy3T+zDsaAFGXSP9B3ELNvaJKDzNhkk=' 'sha256-47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU='; img-src 'self' data: blob:; connect-src 'self' https://cdn.jsdelivr.net; base-uri 'none'; form-action 'none'">
 
   <!--
     Librerías desde CDN con Subresource Integrity (SRI): el navegador comprueba
@@ -42,18 +48,34 @@
   <main class="layout">
     <section class="map-card" aria-label="Mapa">
       <div class="map-toolbar">
+        <div class="view-toggle" role="group" aria-label="Tipo de vista">
+          <button type="button" data-view="3d" aria-pressed="false">Globo 3D</button>
+          <button type="button" data-view="2d" aria-pressed="false">Mapa 2D</button>
+        </div>
         <fieldset class="filter" id="filter-categories">
           <legend>Tipo de amenaza</legend>
         </fieldset>
         <fieldset class="filter" id="filter-sources">
           <legend>Fuente</legend>
         </fieldset>
+        <label class="arc-control" id="arc-control" hidden>
+          <span>Arcos por familia</span>
+          <select id="arc-family"></select>
+        </label>
         <p class="map-count" id="map-count" aria-live="polite"></p>
       </div>
-      <div id="map" role="region" aria-label="Mapa mundial con la ubicación aproximada de cada IP"></div>
+
+      <div class="viz" id="viz">
+        <div id="globe" class="view" role="region" aria-label="Globo con la ubicación aproximada de cada IP" hidden></div>
+        <div id="map" class="view" role="region" aria-label="Mapa mundial con la ubicación aproximada de cada IP" hidden></div>
+      </div>
+      <p class="view-status" id="view-status" role="status"></p>
+
       <p class="map-note">
         Cada punto es la ubicación <strong>aproximada</strong> de una IP (GeoLite2), no un ataque.
-        Los puntos con borde claro aparecen en dos o más fuentes.
+        Las IP que aparecen en dos o más fuentes se ven más grandes<span id="note-3d" hidden> y emiten pulsos.
+        Un arco une dos países donde se ha visto la <strong>misma familia de malware</strong>: no representa
+        un ataque, y la animación es decorativa (no indica dirección)</span>.
       </p>
 
       <details class="table-view">
@@ -108,6 +130,8 @@
   <script src="https://cdn.jsdelivr.net/npm/topojson-client@3.1.0/dist/topojson-client.min.js"
           integrity="sha384-Ukv1p/xTma6P4/2bY5KzWBw+ydSpXmhCMtyciIQVDJ1RmOxtCYNMF1uXT9T63H67"
           crossorigin="anonymous"></script>
-  <script src="js/app.js"></script>
+  <!-- Módulo ES: importa util, families, tooltips, world, map2d y globe3d.
+       globe.gl se carga bajo demanda desde globe3d.js, solo si se usa el 3D. -->
+  <script type="module" src="js/app.js"></script>
 </body>
 </html>

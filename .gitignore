@@ -14,3 +14,6 @@ __pycache__/
 
 # data.json se genera en CI (y en local al probar); no se versiona
 site/data/
+
+# Node (por si en el futuro se añaden dependencias)
+node_modules/

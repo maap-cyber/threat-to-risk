@@ -45,3 +45,8 @@ jobs:
 
       - name: Tests (pytest)
         run: python -m pytest -q
+
+      # Node ya viene instalado en los runners ubuntu-latest y los tests usan
+      # su runner nativo, sin dependencias de npm que instalar.
+      - name: Tests del frontend (node --test)
+        run: npm test

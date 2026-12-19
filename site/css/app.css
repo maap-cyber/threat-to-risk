@@ -143,13 +143,72 @@ h2 { font-size: 0.85rem; font-weight: 600; margin: 0 0 0.75rem; color: var(--tex
 .swatch[data-cat="dist"] { background: var(--series-2); }
 .swatch[data-cat="other"] { background: var(--series-3); }
 
-/* --- Mapa ---------------------------------------------------------------- */
+/* Selector de vista (botones segmentados) */
+.view-toggle { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.view-toggle button {
+  font: inherit;
+  color: var(--text-secondary);
+  background: transparent;
+  border: 0;
+  padding: 0.3rem 0.8rem;
+  cursor: pointer;
+}
+.view-toggle button + button { border-left: 1px solid var(--border); }
+.view-toggle button[aria-pressed="true"] { background: #2e2e2e; color: var(--text-primary); }
+.view-toggle button:disabled { cursor: not-allowed; opacity: 0.4; }
 
-#map {
+.arc-control { display: inline-flex; align-items: center; gap: 0.5rem; color: var(--text-secondary); }
+.arc-control[hidden] { display: none; }
+.arc-control select {
+  font: inherit;
+  color: var(--text-primary);
+  background: var(--page);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.2rem 0.4rem;
+  max-width: 260px;
+}
+
+/* --- Mapa y globo -------------------------------------------------------- */
+
+.viz {
+  position: relative;
   height: clamp(360px, 62vh, 680px);
   border-radius: 6px;
   background: var(--ocean);
+  overflow: hidden;
 }
+.view { position: absolute; inset: 0; }
+.view[hidden] { display: none; }
+#map { background: var(--ocean); }
+.viz-message {
+  height: 100%;
+  display: grid;
+  place-items: center;
+  color: var(--text-secondary);
+  padding: 1rem;
+  text-align: center;
+}
+.view-status { margin: 0.5rem 0 0; color: var(--text-secondary); }
+.view-status:empty { display: none; }
+
+/* Tooltip y controles del globo (globe.gl) */
+#globe .float-tooltip-kap { /* #globe: más específico que el estilo que inyecta la librería */
+  position: absolute;
+  pointer-events: none;
+  z-index: 10;
+  background: var(--surface);
+  color: var(--text-primary);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.5);
+  padding: 0.6rem 0.75rem;
+  width: 260px;
+  max-width: 80vw;
+  font: 14px/1.5 var(--font);
+}
+#globe .scene-nav-info { display: none; }
+.scene-container canvas:focus { outline: none; }
 .leaflet-container { background: var(--ocean); font: inherit; }
 .leaflet-control-attribution {
   background: rgba(25, 25, 25, 0.85) !important;
@@ -164,14 +223,6 @@ h2 { font-size: 0.85rem; font-weight: 600; margin: 0 0 0.75rem; color: var(--tex
 .leaflet-bar a:hover { background: #262626; }
 .leaflet-bar a.leaflet-disabled { background: var(--surface); color: #555555; }
 
-.map-message {
-  height: 100%;
-  display: grid;
-  place-items: center;
-  color: var(--text-secondary);
-  padding: 1rem;
-  text-align: center;
-}
 .map-note { margin: 0.6rem 0 0; color: var(--text-secondary); font-size: 0.85rem; }
 
 /* Tooltip de cada punto */
@@ -186,11 +237,16 @@ h2 { font-size: 0.85rem; font-weight: 600; margin: 0 0 0.75rem; color: var(--tex
   width: 260px;
 }
 .leaflet-tooltip.threat-tip::before { display: none; }
-.tip-ip { font-family: var(--mono); font-size: 0.95rem; font-weight: 600; margin: 0 0 0.25rem; }
+
+/* Contenido común de los tooltips (2D y 3D) */
+.mono { font-family: var(--mono); }
+.tip-title { font-size: 0.95rem; font-weight: 600; margin: 0 0 0.25rem; }
 .tip-cat { display: flex; align-items: center; gap: 0.4rem; margin: 0 0 0.5rem; }
 .tip-grid { display: grid; grid-template-columns: auto 1fr; gap: 0.1rem 0.6rem; margin: 0; font-size: 0.85rem; }
 .tip-grid dt { color: var(--text-secondary); }
 .tip-grid dd { margin: 0; overflow-wrap: anywhere; }
+.tip-sub { margin: 0 0 0.4rem; color: var(--text-secondary); font-size: 0.85rem; }
+.tip-note { margin: 0.5rem 0 0; color: var(--text-secondary); font-size: 0.8rem; }
 
 /* --- Rankings con barras horizontales ------------------------------------ */
 
@@ -219,7 +275,6 @@ th { color: var(--text-secondary); font-weight: 500; }
 .table-view { margin-top: 0.75rem; }
 .table-view summary { cursor: pointer; color: var(--text-secondary); }
 .table-scroll { max-height: 360px; overflow: auto; margin-top: 0.5rem; }
-.table-scroll td:first-child { font-family: var(--mono); }
 .table-note { color: var(--text-secondary); font-size: 0.85rem; }
 
 /* --- Pie ----------------------------------------------------------------- */
@@ -229,3 +284,8 @@ th { color: var(--text-secondary); font-weight: 500; }
 
 /* Foco visible para navegación con teclado */
 :focus-visible { outline: 2px solid var(--text-primary); outline-offset: 2px; }
+
+/* En móvil el mapa del mundo entero mide ~260 px de alto: no hace falta más */
+@media (max-width: 700px) {
+  .viz { height: 380px; }
+}
