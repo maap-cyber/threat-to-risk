@@ -1,0 +1,146 @@
+# =============================================================================
+# Mapeo de vulnerabilidades explotadas (CISA KEV) a controles
+#   - ISO/IEC 27001:2022, Anexo A
+#   - NIST Cybersecurity Framework (CSF) 2.0, subcategorías
+#
+# IMPORTANTE (léelo antes de usar este mapeo en una auditoría):
+#   No existe un mapeo oficial "CVE -> control". Este fichero es un mapeo
+#   INDICATIVO basado en reglas: deduce qué controles serían los más
+#   relevantes a partir de la debilidad (CWE), del uso en ransomware y del
+#   tipo de producto. Sirve para priorizar y para abrir conversación con los
+#   responsables de cada control, no como evidencia de cumplimiento.
+#
+#   Los nombres de los controles ISO son traducciones propias de los títulos
+#   en inglés; consulta la norma (UNE-EN ISO/IEC 27001:2023) para el texto
+#   oficial. Los textos de CSF 2.0 están resumidos.
+#
+# Cómo funciona:
+#   Cada regla tiene una condición ("cuando") y los controles que aporta.
+#   Una CVE recibe la UNIÓN de los controles de todas las reglas que cumple,
+#   y se guarda qué reglas se aplicaron (trazabilidad).
+#
+#   Condiciones disponibles:
+#     siempre: true            -> se aplica a todas las CVE
+#     cwe: [lista]             -> alguna de las CWE de la CVE está en la lista
+#     ransomware: true         -> CISA indica uso conocido en ransomware
+#     producto: 'regex'        -> expresión regular (sin distinguir mayúsculas)
+#                                 sobre "fabricante producto"
+# =============================================================================
+
+version: 1
+
+catalogo:
+  iso27001:
+    "A.5.7": "Inteligencia de amenazas"
+    "A.5.9": "Inventario de información y otros activos asociados"
+    "A.5.15": "Control de acceso"
+    "A.5.17": "Información de autenticación"
+    "A.5.24": "Planificación y preparación de la gestión de incidentes"
+    "A.5.26": "Respuesta a incidentes de seguridad de la información"
+    "A.5.30": "Preparación de las TIC para la continuidad de negocio"
+    "A.8.2": "Derechos de acceso privilegiado"
+    "A.8.5": "Autenticación segura"
+    "A.8.7": "Protección contra el malware"
+    "A.8.8": "Gestión de vulnerabilidades técnicas"
+    "A.8.9": "Gestión de la configuración"
+    "A.8.13": "Copias de seguridad de la información"
+    "A.8.16": "Actividades de monitorización"
+    "A.8.20": "Seguridad de redes"
+    "A.8.22": "Segregación de redes"
+    "A.8.23": "Filtrado web"
+    "A.8.26": "Requisitos de seguridad de las aplicaciones"
+    "A.8.28": "Codificación segura"
+    "A.8.29": "Pruebas de seguridad en desarrollo y aceptación"
+  csf2:
+    "ID.AM-02": "Inventario de software, servicios y sistemas"
+    "ID.RA-01": "Vulnerabilidades identificadas, validadas y registradas"
+    "ID.RA-02": "Inteligencia de amenazas recibida de fuentes externas"
+    "ID.RA-08": "Procesos para recibir y responder a divulgaciones de vulnerabilidades"
+    "PR.AA-01": "Gestión de identidades y credenciales"
+    "PR.AA-03": "Autenticación de usuarios, servicios y hardware"
+    "PR.AA-05": "Permisos de acceso definidos, gestionados y revisados"
+    "PR.DS-11": "Copias de seguridad creadas, protegidas, mantenidas y probadas"
+    "PR.PS-01": "Gestión de la configuración"
+    "PR.PS-02": "Software mantenido, sustituido o retirado según el riesgo"
+    "PR.PS-06": "Prácticas de desarrollo seguro"
+    "PR.IR-01": "Redes y entornos protegidos frente a accesos no autorizados"
+    "DE.CM-01": "Monitorización de redes y servicios de red"
+    "DE.CM-09": "Monitorización de hardware, software y entornos de ejecución"
+    "RS.MI-01": "Contención de incidentes"
+    "RS.MI-02": "Erradicación de incidentes"
+    "RC.RP-03": "Verificación de la integridad de las copias antes de restaurar"
+
+reglas:
+  - id: explotacion_activa
+    descripcion: >-
+      Toda CVE del KEV está siendo explotada: exige gestión de vulnerabilidades,
+      parcheo según el riesgo y saber si el producto está en el inventario.
+    cuando: { siempre: true }
+    iso27001: ["A.8.8", "A.5.7", "A.5.9"]
+    csf2: ["ID.RA-01", "ID.RA-02", "ID.RA-08", "PR.PS-02", "ID.AM-02"]
+
+  - id: inyeccion
+    descripcion: Inyección de comandos, SQL o código.
+    cuando: { cwe: ["CWE-74", "CWE-77", "CWE-78", "CWE-89", "CWE-94", "CWE-95", "CWE-917", "CWE-1336"] }
+    iso27001: ["A.8.28", "A.8.29", "A.8.26"]
+    csf2: ["PR.PS-06"]
+
+  - id: corrupcion_memoria
+    descripcion: Desbordamientos, uso tras liberación y otros errores de memoria.
+    cuando: { cwe: ["CWE-119", "CWE-120", "CWE-121", "CWE-122", "CWE-125", "CWE-190", "CWE-416", "CWE-476", "CWE-787", "CWE-843", "CWE-415"] }
+    iso27001: ["A.8.28", "A.8.7"]
+    csf2: ["PR.PS-06", "DE.CM-09"]
+
+  - id: autenticacion
+    descripcion: Autenticación ausente o eludible, credenciales embebidas o débiles.
+    cuando: { cwe: ["CWE-287", "CWE-288", "CWE-290", "CWE-294", "CWE-306", "CWE-522", "CWE-640", "CWE-798", "CWE-1390"] }
+    iso27001: ["A.8.5", "A.5.17"]
+    csf2: ["PR.AA-01", "PR.AA-03"]
+
+  - id: control_acceso
+    descripcion: Autorización incorrecta, escalada de privilegios o permisos indebidos.
+    cuando: { cwe: ["CWE-264", "CWE-266", "CWE-269", "CWE-276", "CWE-284", "CWE-285", "CWE-639", "CWE-732", "CWE-862", "CWE-863"] }
+    iso27001: ["A.8.2", "A.5.15"]
+    csf2: ["PR.AA-05"]
+
+  - id: ficheros_y_rutas
+    descripcion: Recorrido de rutas y subida de ficheros sin restricciones.
+    cuando: { cwe: ["CWE-22", "CWE-23", "CWE-35", "CWE-73", "CWE-434"] }
+    iso27001: ["A.8.28", "A.8.9"]
+    csf2: ["PR.PS-06", "PR.PS-01"]
+
+  - id: deserializacion_validacion
+    descripcion: Deserialización insegura y validación de entrada insuficiente.
+    cuando: { cwe: ["CWE-20", "CWE-502"] }
+    iso27001: ["A.8.28", "A.8.26"]
+    csf2: ["PR.PS-06"]
+
+  - id: web
+    descripcion: XSS, CSRF, SSRF y redirecciones abiertas.
+    cuando: { cwe: ["CWE-79", "CWE-352", "CWE-601", "CWE-918"] }
+    iso27001: ["A.8.26", "A.8.28", "A.8.23"]
+    csf2: ["PR.PS-06", "PR.IR-01"]
+
+  - id: ransomware
+    descripcion: >-
+      CISA documenta su uso en campañas de ransomware: el impacto incluye
+      cifrado y extorsión, así que entran en juego copias, respuesta y continuidad.
+    cuando: { ransomware: true }
+    iso27001: ["A.8.13", "A.5.24", "A.5.26", "A.5.30"]
+    csf2: ["PR.DS-11", "RS.MI-01", "RS.MI-02", "RC.RP-03"]
+
+  - id: dispositivo_perimetral
+    descripcion: >-
+      Dispositivos expuestos a Internet (VPN, cortafuegos, pasarelas,
+      balanceadores): el vector favorito para el acceso inicial.
+    cuando:
+      producto: '\bvpn\b|firewall|gateway|fortios|fortigate|fortiproxy|pan-os|globalprotect|netscaler|citrix adc|connect secure|policy secure|pulse secure|big-ip|\basa\b|firepower|sonicos|\bsma ?1\d\d\d?\b|\bedge ?router|ivanti|zyxel|\brouter'
+    iso27001: ["A.8.20", "A.8.22", "A.8.16"]
+    csf2: ["PR.IR-01", "DE.CM-01"]
+
+  - id: navegador_cliente
+    descripcion: Navegadores y motores web explotados mediante visitas a sitios maliciosos.
+    cuando:
+      producto: 'chrom(e|ium)|firefox|safari|webkit|internet explorer|\bv8\b'
+    iso27001: ["A.8.7", "A.8.23"]
+    csf2: ["PR.PS-02", "DE.CM-09"]

@@ -289,3 +289,103 @@ th { color: var(--text-secondary); font-weight: 500; }
 @media (max-width: 700px) {
   .viz { height: 380px; }
 }
+
+/* =========================================================================
+ * Capa de riesgo (GRC)
+ *
+ * Niveles de riesgo con una escala ORDINAL de un solo tono (azul validado
+ * para el fondo oscuro), del más oscuro (bajo) al más claro (crítico). Se
+ * evita a propósito el "semáforo" rojo/verde: ~8 % de los hombres no
+ * distinguen ese par. El nivel siempre va también escrito.
+ * ========================================================================= */
+
+:root {
+  --lvl-bajo: #0f4a96;
+  --lvl-medio: #1b64be;
+  --lvl-alto: #338ced;
+  --lvl-critico: #9dc8f7;
+  --on-dark: #ffffff;
+  --on-light: #0b0b0b;
+}
+
+.grc { padding: 0.5rem 1.5rem 1.5rem; }
+.grc-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 1rem; flex-wrap: wrap; margin-bottom: 0.75rem; }
+.section-title { font-size: 1.15rem; text-transform: none; letter-spacing: 0; color: var(--text-primary); margin: 0; }
+.grc-links { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.grc-links a {
+  color: var(--text-primary);
+  text-decoration: none;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 0.3rem 0.75rem;
+  background: var(--surface);
+}
+.grc-links a:hover { background: #262626; }
+.grc-links a[hidden] { display: none; }
+.grc-status { margin: 0 0 0.75rem; color: var(--text-secondary); }
+.grc-status:empty { display: none; }
+.grc-status.warn::before { content: "⚠ "; color: var(--status-warning); }
+.grc-kpis { padding: 0 0 0.75rem; }
+
+.grc-grid { display: grid; grid-template-columns: minmax(300px, 420px) minmax(0, 1fr); gap: 0.75rem; margin-bottom: 0.75rem; }
+@media (max-width: 960px) { .grc-grid { grid-template-columns: 1fr; } }
+#grc-body > .panel { margin-bottom: 0.75rem; }
+
+.panel-title { font-size: 0.95rem; margin: 0 0 0.2rem; }
+.panel-help { margin: 0 0 0.75rem; color: var(--text-secondary); font-size: 0.85rem; }
+.sub-title { font-size: 0.8rem; font-weight: 600; color: var(--text-secondary); margin: 0 0 0.5rem; }
+
+/* Matriz de calor */
+.heatmap-wrap { display: grid; grid-template-columns: auto 1fr; grid-template-rows: 1fr auto; gap: 0.25rem 0.5rem; }
+.axis-y { writing-mode: vertical-rl; transform: rotate(180deg); text-align: center; color: var(--text-secondary); font-size: 0.8rem; }
+.axis-x { grid-column: 2; text-align: center; color: var(--text-secondary); font-size: 0.8rem; }
+.heatmap { display: grid; grid-template-columns: 1.25rem repeat(5, 1fr); gap: 3px; }
+.hm-label { display: grid; place-items: center; color: var(--text-secondary); font-size: 0.8rem; font-variant-numeric: tabular-nums; }
+.hm-cell {
+  aspect-ratio: 1;
+  border: 0;
+  border-radius: 4px;
+  font: 600 1rem/1 var(--font);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.hm-cell.empty { opacity: 0.35; cursor: default; }
+.hm-cell:not(.empty):hover { outline: 2px solid var(--text-primary); outline-offset: -2px; }
+.hm-cell[aria-pressed="true"] { outline: 3px solid var(--text-primary); outline-offset: 2px; }
+
+.lvl-bajo { background: var(--lvl-bajo); color: var(--on-dark); }
+.lvl-medio { background: var(--lvl-medio); color: var(--on-dark); }
+.lvl-alto { background: var(--lvl-alto); color: var(--on-light); }
+.lvl-critico { background: var(--lvl-critico); color: var(--on-light); }
+
+.level-legend { list-style: none; display: flex; flex-wrap: wrap; gap: 0.25rem 1rem; padding: 0; margin: 0.75rem 0 0; color: var(--text-secondary); font-size: 0.85rem; }
+.level-legend li { display: inline-flex; align-items: center; gap: 0.35rem; }
+.legend-swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+
+.level-badge { display: inline-block; padding: 0.05rem 0.45rem; border-radius: 4px; font-weight: 600; font-size: 0.8rem; white-space: nowrap; }
+
+/* Controles */
+.controls-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem 1.5rem; }
+.baseline { margin: 1rem 0 0; color: var(--text-secondary); font-size: 0.85rem; }
+
+/* Tabla de CVE */
+.cves-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
+.cve-filter { margin: 0; display: inline-flex; gap: 0.5rem; align-items: center; color: var(--text-secondary); }
+.cve-filter[hidden] { display: none; }
+.cve-filter button {
+  font: inherit; color: var(--text-primary); background: transparent;
+  border: 1px solid var(--border); border-radius: 6px; padding: 0.15rem 0.6rem; cursor: pointer;
+}
+.table-scroll.tall { max-height: 520px; }
+table.cves td, table.cves th { white-space: nowrap; }
+table.cves td:nth-child(2), table.cves td:last-child { white-space: normal; min-width: 160px; }
+table.cves a { color: var(--text-primary); }
+.overdue { color: var(--text-primary); font-weight: 600; margin-left: 0.35rem; white-space: nowrap; }
+.overdue::before { content: "⚠ "; color: var(--status-warning); }
+
+/* Metodología */
+.methodology summary { cursor: pointer; color: var(--text-secondary); }
+.method-list { display: grid; grid-template-columns: max-content 1fr; gap: 0.4rem 1rem; margin: 0.75rem 0 0; }
+.method-list dt { color: var(--text-secondary); }
+.method-list dd { margin: 0; }
+@media (max-width: 700px) { .method-list { grid-template-columns: 1fr; } .method-list dd { margin-bottom: 0.5rem; } }

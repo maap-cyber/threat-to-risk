@@ -1,6 +1,6 @@
 # Ingesta horaria de inteligencia de amenazas y publicación en GitHub Pages.
 #
-# Flujo:  descarga feeds -> geolocaliza -> genera site/data/data.json -> despliega site/
+# Flujo:  amenazas (data.json) -> riesgo GRC (risk.json) -> informe (latest.md) -> despliega site/
 #
 # Decisiones de diseño:
 # - data.json NO se commitea: se genera en cada ejecución y se publica como
@@ -26,6 +26,7 @@ on:
     paths:
       - "site/**"
       - "scripts/**"
+      - "mappings/**"
       - "requirements.txt"
       - ".github/workflows/ingest.yml"
 
@@ -88,8 +89,26 @@ jobs:
           MAXMIND_LICENSE_KEY: ${{ secrets.MAXMIND_LICENSE_KEY }}
         run: python scripts/ingest.py --download-geoip --output site/data/data.json
 
+      # La capa de riesgo es complementaria: si CISA no responde, el mapa de
+      # amenazas se publica igualmente (continue-on-error) y la web muestra
+      # que el panel GRC no está disponible en esta actualización.
+      - name: Calcular la capa de riesgo (KEV + NVD + EPSS)
+        id: risk
+        continue-on-error: true
+        env:
+          # Opcional: sin clave, NVD funciona con un límite de peticiones menor.
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+        run: python scripts/risk.py --output site/data/risk.json
+
+      - name: Generar el informe ejecutivo
+        if: steps.risk.outcome == 'success'
+        continue-on-error: true
+        run: >-
+          python scripts/report.py --risk site/data/risk.json
+          --threats site/data/data.json --output site/reports/latest.md
+
       # Control de calidad antes de publicar: nunca se despliega un JSON roto.
-      - name: Validar data.json
+      - name: Validar data.json y risk.json
         run: |
           python - <<'EOF'
           import json, sys
@@ -100,6 +119,18 @@ jobs:
                   sys.exit(f"data.json inválido: falta la clave '{key}'")
           ok = [n for n, s in data["sources"].items() if s["status"] == "ok"]
           print(f"Fuentes OK: {ok} · IP únicas: {data['summary']['unique_ips']}")
+
+          # risk.json es opcional, pero si existe debe ser válido.
+          try:
+              with open("site/data/risk.json", encoding="utf-8") as f:
+                  risk = json.load(f)
+          except FileNotFoundError:
+              print("::warning::Sin risk.json: el panel GRC no estará disponible")
+          else:
+              for key in ("schema_version", "summary", "matrix", "controls", "cves"):
+                  if key not in risk:
+                      sys.exit(f"risk.json inválido: falta la clave '{key}'")
+              print(f"CVE evaluadas: {risk['summary']['in_window']}")
           EOF
 
       - name: Configurar GitHub Pages

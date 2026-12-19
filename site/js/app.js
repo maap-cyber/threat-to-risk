@@ -14,6 +14,7 @@
 import { buildFamilyLinks, mergeArcsByCountryPair } from "./families.js";
 import { Globe3D } from "./globe3d.js";
 import { Map2D } from "./map2d.js";
+import { initRiskPanel } from "./risk.js";
 import {
   CATEGORIES, DATA_URL, SOURCE_LABELS, categoryOf, el, formatDate, numberFmt,
   prefersReducedMotion, timeAgo,
@@ -308,6 +309,9 @@ function renderTable(visible) {
 // ---------------------------------------------------------------------------
 
 async function init() {
+  // La capa de riesgo es independiente: arranca en paralelo y no bloquea el mapa.
+  initRiskPanel();
+
   let data;
   try {
     // no-store: evita que el navegador muestre un data.json en caché.

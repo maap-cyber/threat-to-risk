@@ -17,3 +17,6 @@ site/data/
 
 # Node (por si en el futuro se añaden dependencias)
 node_modules/
+
+# Informe "latest" que genera el workflow horario (el histórico va en reports/)
+site/reports/

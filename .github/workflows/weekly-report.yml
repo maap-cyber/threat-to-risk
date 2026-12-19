@@ -1,0 +1,99 @@
+# Informe ejecutivo semanal, versionado en el repositorio.
+#
+# Cada lunes genera el informe de la semana y lo guarda en reports/AAAA-Wss.md
+# con un commit. Así:
+#   - queda un histórico auditable (Git registra qué se informó y cuándo);
+#   - GitHub muestra cada informe renderizado, listo para compartir;
+#   - el commit semanal cuenta como actividad del repositorio, lo que evita
+#     que GitHub desactive los workflows programados tras 60 días sin ella.
+#
+# Este es el ÚNICO workflow con permiso de escritura en el repositorio, y solo
+# lo usa para añadir el fichero del informe.
+
+name: Informe ejecutivo semanal
+
+on:
+  schedule:
+    # Lunes a las 06:41 UTC (07:41 en Madrid en invierno, 08:41 en verano),
+    # para que el informe esté listo al empezar la semana. Se evita el minuto
+    # 0 porque GitHub retrasa más las ejecuciones a las horas en punto.
+    - cron: "41 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: weekly-report
+  cancel-in-progress: false
+
+jobs:
+  report:
+    name: Generar y versionar el informe
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write # Necesario para hacer commit del informe.
+    steps:
+      - name: Descargar el código
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # Aquí sí se conservan las credenciales: el último paso hace push.
+          persist-credentials: true
+
+      - name: Instalar Python
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: requirements.txt
+
+      - name: Instalar dependencias
+        run: python -m pip install -r requirements.txt
+
+      # Reutiliza las bases GeoLite2 que cachea el workflow horario (solo
+      # lectura: este job no guarda caché).
+      - name: Restaurar bases GeoLite2
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: data/geoip
+          key: geolite2-weekly-${{ github.run_id }}
+          restore-keys: geolite2-
+
+      # La instantánea de amenazas es secundaria en el informe: si falla, el
+      # informe se genera igualmente y lo indica en su sección 6.
+      - name: Ingesta de amenazas (instantánea)
+        continue-on-error: true
+        env:
+          ABUSECH_AUTH_KEY: ${{ secrets.ABUSECH_AUTH_KEY }}
+          MAXMIND_ACCOUNT_ID: ${{ secrets.MAXMIND_ACCOUNT_ID }}
+          MAXMIND_LICENSE_KEY: ${{ secrets.MAXMIND_LICENSE_KEY }}
+        run: python scripts/ingest.py --download-geoip --output site/data/data.json
+
+      - name: Capa de riesgo
+        env:
+          NVD_API_KEY: ${{ secrets.NVD_API_KEY }}
+        run: python scripts/risk.py --output site/data/risk.json
+
+      - name: Generar el informe de la semana
+        id: report
+        run: |
+          WEEK="$(date -u +%G-W%V)"   # Semana ISO, p. ej. 2026-W52
+          python scripts/report.py --risk site/data/risk.json \
+            --threats site/data/data.json --output "reports/${WEEK}.md"
+          echo "week=${WEEK}" >> "$GITHUB_OUTPUT"
+
+      - name: Guardar el informe en el repositorio
+        env:
+          WEEK: ${{ steps.report.outputs.week }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "reports/${WEEK}.md"
+          # Si se relanza en la misma semana sin cambios, no hay nada que guardar.
+          if git diff --cached --quiet; then
+            echo "Sin cambios en el informe de ${WEEK}"
+          else
+            git commit -m "Informe ejecutivo semanal ${WEEK}"
+            git push
+          fi
