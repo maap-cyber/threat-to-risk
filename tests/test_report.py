@@ -98,3 +98,20 @@ def test_informe_es_determinista(
 ) -> None:
     data = _risk(mapping_path, kev_payload, nvd_payload, epss_payload)
     assert report.build_report(data, THREATS, TODAY) == report.build_report(data, THREATS, TODAY)
+
+
+def test_acciones_listan_los_productos_por_riesgo() -> None:
+    """Los productos a confirmar salen por riesgo, sin repetir y con un máximo de seis."""
+    # Como en risk.json, las CVE llegan ya ordenadas de mayor a menor riesgo.
+    names = ["Zyxel", "PHP", "Zyxel", "Drupal", "Vite", "GitLab", "Ivanti", "Adobe"]
+    cves = [{"vendor": n, "product": "X", "level": "critico", "rules": []} for n in names]
+    data = {
+        "summary": {"ransomware": 0, "overdue": 0},
+        "cves": cves,
+        "controls": {"iso27001": []},
+        "sources": {},
+    }
+
+    text = report.section_actions(data, None)
+
+    assert "inventario: Zyxel X, PHP X, Drupal X, Vite X, GitLab X, Ivanti X y otros." in text

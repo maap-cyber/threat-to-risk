@@ -129,7 +129,9 @@ def section_actions(risk: dict[str, Any], threats: dict[str, Any] | None) -> str
 
     critical = [c for c in cves if c["level"] == "critico"]
     if critical:
-        products = sorted({f"{c['vendor']} {c['product']}" for c in critical})
+        # Las CVE ya vienen ordenadas por riesgo: dict.fromkeys quita los productos
+        # repetidos sin perder ese orden (un set ordenado los pondría por alfabeto).
+        products = list(dict.fromkeys(f"{c['vendor']} {c['product']}" for c in critical))
         shown = ", ".join(md(p) for p in products[:6]) + (" y otros" if len(products) > 6 else "")
         actions.append(
             f"**Confirmar en 48 h** si estos productos están en el inventario: {shown}. "

@@ -138,7 +138,6 @@ tests/       Pruebas de Python y JavaScript
 - [ ] Cruzar las vulnerabilidades con un inventario de activos de ejemplo.
 - [ ] Separar los controles que remedian un fallo de los que solo describen su origen.
 - [ ] Revisar la probabilidad mínima de las vulnerabilidades con explotación confirmada.
-- [ ] Ordenar por riesgo los productos que el informe pide confirmar.
 
 ## Fuentes
 
