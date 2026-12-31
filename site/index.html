@@ -150,8 +150,8 @@
         </section>
 
         <section class="panel" aria-labelledby="controls-title">
-          <h3 class="panel-title" id="controls-title">Controles más expuestos</h3>
-          <p class="panel-help">Ordenados por riesgo acumulado (suma de probabilidad × impacto de sus vulnerabilidades).</p>
+          <h3 class="panel-title" id="controls-title">Controles que compensan el riesgo</h3>
+          <p class="panel-help">Reducen la probabilidad o el impacto mientras no se aplica el parche; no lo sustituyen. Ordenados por riesgo acumulado (suma de probabilidad × impacto de sus vulnerabilidades).</p>
           <div class="controls-cols">
             <div>
               <h4 class="sub-title">ISO/IEC 27001:2022 · Anexo A</h4>
@@ -163,6 +163,11 @@
             </div>
           </div>
           <p class="baseline" id="controls-baseline"></p>
+          <details class="origin">
+            <summary>Causa del fallo (para quien desarrolla software)</summary>
+            <p class="panel-help">Describen qué falló en el producto. Son accionables si desarrollas software, no si solo usas el producto afectado.</p>
+            <ol class="bars" id="controls-origin"></ol>
+          </details>
         </section>
       </div>
 
@@ -180,7 +185,7 @@
               <tr>
                 <th>CVE</th><th>Producto</th><th>Riesgo</th><th class="num">P × I</th>
                 <th class="num">EPSS</th><th class="num">CVSS</th><th>Ransomware</th>
-                <th>Añadida</th><th>Plazo CISA</th><th>Controles ISO específicos</th>
+                <th>Añadida</th><th>Plazo CISA</th><th>Controles ISO que compensan</th>
               </tr>
             </thead>
             <tbody id="cves-table"></tbody>

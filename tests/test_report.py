@@ -115,3 +115,15 @@ def test_acciones_listan_los_productos_por_riesgo() -> None:
     text = report.section_actions(data, None)
 
     assert "inventario: Zyxel X, PHP X, Drupal X, Vite X, GitLab X, Ivanti X y otros." in text
+
+
+def test_la_causa_del_fallo_no_se_propone_como_accion(
+    mapping_path: Path, kev_payload: dict, nvd_payload: dict, epss_payload: dict
+) -> None:
+    data = _risk(mapping_path, kev_payload, nvd_payload, epss_payload)
+    text = report.build_report(data, THREATS, TODAY)
+
+    assert "A.8.28" not in report.section_summary(data, THREATS)
+    assert "A.8.28" not in report.section_actions(data, THREATS)
+    assert "### Causa del fallo" in text and "A.8.28 Codificación segura (3 CVE)" in text
+    assert "Matiz del mapeo" in text

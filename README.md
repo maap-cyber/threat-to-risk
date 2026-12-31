@@ -57,13 +57,25 @@ Riesgo = probabilidad × impacto, en una escala de 1 a 25.
 - **Datos ausentes:** sin EPSS o sin CVSS se asume un 3. El impacto asumido se marca como estimado.
 - **Clasificación:** crítico ≥ 20, alto ≥ 10, medio ≥ 5, bajo < 5.
 
-Las reglas de mapeo a controles están en [`mappings/controles.yaml`](mappings/controles.yaml).
+### Mapeo a controles
+
+Cada control tiene un papel, visto desde la organización que usa el producto afectado:
+
+| Papel | Qué significa | Ejemplo |
+| --- | --- | --- |
+| Remedia | Elimina la exposición o es necesario para hacerlo | A.8.8 Gestión de vulnerabilidades técnicas |
+| Compensa | Reduce el riesgo mientras no se aplica el parche | A.8.22 Segregación de redes |
+| Origen | Describe qué falló en el producto | A.8.28 Codificación segura |
+
+El ranking y las acciones del informe usan los controles que compensan. Los de origen se muestran aparte, porque solo son accionables para quien desarrolla el software. Los que aplican a todas las vulnerabilidades se listan como transversales.
+
+Las reglas y sus matices están en [`mappings/controles.yaml`](mappings/controles.yaml).
 
 ## Limitaciones
 
 - **Es un riesgo genérico.** No sabe si una organización usa el producto afectado ni lo crítico que es. Para obtener un riesgo real hay que cruzarlo con el inventario de activos.
 - **El mapeo a controles es indicativo.** No existe una correspondencia oficial entre CVE y controles, y no sirve como evidencia de cumplimiento.
-- **Algunos controles describen el origen del fallo, no su remedio.** A.8.28 (codificación segura) aparece mucho porque clasifica la debilidad del producto. Quien solo usa ese producto actúa sobre todo mediante A.8.8 (gestión de vulnerabilidades técnicas).
+- **El riesgo acumulado de un control mide a cuánto riesgo afecta, no cuánto lo reduce.** A.8.22 (segregación de redes) sale alto porque ayuda en muchos casos, no porque baste por sí solo.
 - **El mapa muestra servidores, no atacantes.** La ubicación de las IP es aproximada, y suelen ser equipos alquilados o comprometidos.
 
 ## Seguridad del propio proyecto
@@ -136,7 +148,6 @@ tests/       Pruebas de Python y JavaScript
 ## Próximas mejoras
 
 - [ ] Cruzar las vulnerabilidades con un inventario de activos de ejemplo.
-- [ ] Separar los controles que remedian un fallo de los que solo describen su origen.
 - [ ] Revisar la probabilidad mínima de las vulnerabilidades con explotación confirmada.
 
 ## Fuentes

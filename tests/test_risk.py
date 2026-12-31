@@ -108,23 +108,76 @@ def test_mapeo_trazable(mapping_path: Path, kev_payload: dict) -> None:
         "ransomware",
         "dispositivo_perimetral",
     ]
-    assert {"A.8.8", "A.8.13", "A.8.20", "A.8.28"} <= set(forti["iso27001"])
+    assert {"A.8.8", "A.8.13", "A.8.20"} <= set(forti["iso27001"])
     assert {"PR.DS-11", "PR.IR-01"} <= set(forti["csf2"])
     # Orden numérico de controles ISO: A.5.x antes que A.8.x, A.8.8 antes que A.8.13
     assert forti["iso27001"].index("A.8.8") < forti["iso27001"].index("A.8.13")
 
     sqli = mapper.map(entries[1])
-    assert "inyeccion" in sqli["rules"] and "A.8.28" in sqli["iso27001"]
+    assert "inyeccion" in sqli["rules"]
+    # A.8.28 describe la causa: no es algo que pueda aplicar quien usa el producto.
+    assert "A.8.28" in sqli["iso27001_origin"] and "A.8.28" not in sqli["iso27001"]
+    assert sqli["iso27001_specific"] == ["A.8.22"]
     assert "dispositivo_perimetral" not in sqli["rules"]
 
 
 def test_mapeo_rechaza_control_desconocido() -> None:
     config = {
         "catalogo": {"iso27001": {"A.8.8": "x"}, "csf2": {}},
-        "reglas": [{"id": "mala", "cuando": {"siempre": True}, "iso27001": ["A.8.80"]}],
+        "reglas": [
+            {"id": "mala", "cuando": {"siempre": True}, "remedia": {"iso27001": ["A.8.80"]}}
+        ],
     }
     with pytest.raises(ValueError, match="A.8.80"):
         risk.ControlMapper(config)
+
+
+@pytest.mark.parametrize(
+    ("rule", "error"),
+    [
+        ({"cuando": {"cwe": ["CWE-1"]}, "iso27001": ["A.8.8"]}, "claves desconocidas"),
+        ({"cuando": {"cwe": ["CWE-1"]}, "compensan": {}}, "claves desconocidas"),
+        ({"cuando": {"cwe": ["CWE-1"]}, "compensa": {"iso": ["A.8.8"]}}, "marco desconocido"),
+        ({"cuando": {"siempre": True}, "origen": {"iso27001": ["A.8.8"]}}, "transversal"),
+    ],
+)
+def test_mapeo_rechaza_reglas_mal_escritas(rule: dict, error: str) -> None:
+    """Sin esta validación, una errata dejaría controles fuera sin avisar."""
+    config = {
+        "catalogo": {"iso27001": {"A.8.8": "x"}, "csf2": {}},
+        "reglas": [{"id": "mala", **rule}],
+    }
+    with pytest.raises(ValueError, match=error):
+        risk.ControlMapper(config)
+
+
+@pytest.mark.parametrize(
+    ("cwe", "compensa", "origen"),
+    [
+        # Si se salta el login, ni las credenciales ni el MFA compensan.
+        ("CWE-288", ["A.8.20", "A.8.22"], "A.8.5"),
+        ("CWE-798", ["A.5.17", "A.8.5"], "A.8.28"),
+        ("CWE-502", ["A.8.22"], "A.8.28"),
+        ("CWE-918", ["A.8.20", "A.8.22"], "A.8.26"),
+        ("CWE-79", ["A.8.23"], "A.8.26"),
+        ("CWE-416", [], "A.8.28"),  # Memoria: solo transversales
+    ],
+)
+def test_papeles_por_debilidad(
+    mapping_path: Path, cwe: str, compensa: list[str], origen: str
+) -> None:
+    mapper = risk.ControlMapper.from_file(mapping_path)
+    entry = risk.KevEntry("CVE-1", "Acme", "Portal", "", "", "2026-12-01", None, False, [cwe])
+    result = mapper.map(entry)
+    assert result["iso27001_specific"] == compensa
+    assert origen in result["iso27001_origin"]
+
+
+@pytest.mark.parametrize("product", ["FortiWeb", "Expressway Series", "Check Point Quantum"])
+def test_reconoce_dispositivos_perimetrales(mapping_path: Path, product: str) -> None:
+    mapper = risk.ControlMapper.from_file(mapping_path)
+    entry = risk.KevEntry("CVE-1", "X", product, "", "", "2026-12-01", None, False)
+    assert "dispositivo_perimetral" in mapper.map(entry)["rules"]
 
 
 def test_regex_de_producto_no_da_falsos_positivos(mapping_path: Path) -> None:
@@ -184,17 +237,25 @@ def test_build_risk_dataset(
     # Los controles transversales (regla "siempre") van aparte y no compiten en
     # el ranking: si no, empatarían siempre en cabeza sin aportar información.
     baseline = [c["id"] for c in data["controls"]["baseline"]["iso27001"]]
-    assert baseline == ["A.5.7", "A.5.9", "A.8.8"]
+    assert baseline == ["A.5.7", "A.5.9", "A.8.8", "A.8.16"]
     ranking = [c["id"] for c in data["controls"]["iso27001"]]
     assert not set(baseline) & set(ranking)
-    # A.8.28 aparece en las 3 (todas tienen una CWE de código) y concentra más riesgo.
+    # A.8.22 compensa en FortiOS (25) y en la inyección SQL (6).
     assert data["controls"]["iso27001"][0] == {
+        "id": "A.8.22",
+        "name": "Segregación de redes",
+        "cves": 2,
+        "risk_sum": 31,
+    }
+    # A.8.28 está en las 3, pero describe la causa: va aparte y no compite.
+    assert "A.8.28" not in ranking
+    assert data["controls"]["origin"]["iso27001"][0] == {
         "id": "A.8.28",
         "name": "Codificación segura",
         "cves": 3,
         "risk_sum": 40,
     }
-    assert chromium["iso27001_specific"] == ["A.8.7", "A.8.23", "A.8.28"]
+    assert chromium["iso27001_specific"] == ["A.8.7", "A.8.23"]
     json.dumps(data)  # Serializable
 
 

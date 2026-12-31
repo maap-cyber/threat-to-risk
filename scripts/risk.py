@@ -11,7 +11,8 @@ Traduce vulnerabilidades explotadas activamente a lenguaje de riesgo:
 3. Calcula un riesgo inherente "probabilidad × impacto" en escala 5×5.
 4. Mapea cada CVE a controles de ISO/IEC 27001:2022 (Anexo A) y NIST CSF 2.0
    con las reglas de ``mappings/controles.yaml``, guardando qué regla
-   justifica cada control (trazabilidad).
+   justifica cada control (trazabilidad) y separando los que ayudan a quien
+   usa el producto de los que solo describen el origen del fallo.
 5. Escribe ``risk.json`` para el panel web y el informe ejecutivo.
 
 Limitación de fondo, documentada también en la web y en el informe: es un
@@ -55,7 +56,7 @@ from ingest import build_session, write_json_atomic
 # Configuración
 # ---------------------------------------------------------------------------
 
-SCHEMA_VERSION = "1.0"
+SCHEMA_VERSION = "2.0"
 
 #: Fuente oficial del KEV y réplica oficial de CISA en GitHub (respaldo).
 KEV_URLS = (
@@ -196,6 +197,14 @@ class SourceStatus:
 # ---------------------------------------------------------------------------
 
 
+#: Papeles de un control, vistos desde la organización que usa el producto.
+#: "remedia" y "compensa" son accionables para ella; "origen" solo lo es para
+#: quien desarrolla el producto, y por eso no compite en los rankings.
+ACTIONABLE_ROLES = ("remedia", "compensa")
+ROLES = (*ACTIONABLE_ROLES, "origen")
+FRAMEWORKS = ("iso27001", "csf2")
+
+
 class ControlMapper:
     """Aplica las reglas de ``controles.yaml`` a una CVE."""
 
@@ -207,18 +216,31 @@ class ControlMapper:
         except (KeyError, TypeError) as exc:
             raise ValueError(f"Fichero de mapeo sin la clave {exc}") from exc
 
-        # Validación al cargar: un control sin nombre en el catálogo suele ser
-        # una errata (p. ej. "A.8.80") y debe detectarse antes de publicar.
         for rule in self.rules:
-            for control in rule.get("iso27001", []):
-                if control not in self.iso_names:
-                    raise ValueError(f"Regla {rule['id']}: {control} no está en el catálogo ISO")
-            for control in rule.get("csf2", []):
-                if control not in self.csf_names:
-                    raise ValueError(f"Regla {rule['id']}: {control} no está en el catálogo CSF")
+            self._validate(rule)
             if "producto" in rule["cuando"]:
                 # Se compila una vez; IGNORECASE porque los nombres varían.
                 rule["_regex"] = re.compile(rule["cuando"]["producto"], re.IGNORECASE)
+
+    def _validate(self, rule: dict[str, Any]) -> None:
+        """Detecta erratas al cargar, antes de publicar un mapeo incompleto."""
+        # Una clave desconocida ("compensan", o el formato de la versión 1, con
+        # los controles sin papel) se ignoraría en silencio.
+        unknown = set(rule) - {"id", "descripcion", "nota", "cuando", *ROLES}
+        if unknown:
+            raise ValueError(f"Regla {rule['id']}: claves desconocidas {sorted(unknown)}")
+        if rule["cuando"].get("siempre") and "origen" in rule:
+            raise ValueError(f"Regla {rule['id']}: una regla transversal no admite 'origen'")
+        catalogs = {"iso27001": self.iso_names, "csf2": self.csf_names}
+        for role in ROLES:
+            for framework, controls in rule.get(role, {}).items():
+                if framework not in catalogs:
+                    raise ValueError(f"Regla {rule['id']}: marco desconocido {framework}")
+                for control in controls:
+                    if control not in catalogs[framework]:
+                        raise ValueError(
+                            f"Regla {rule['id']}: {control} no está en el catálogo {framework}"
+                        )
 
     @classmethod
     def from_file(cls, path: Path) -> ControlMapper:
@@ -236,6 +258,12 @@ class ControlMapper:
             return True
         return "_regex" in rule and bool(rule["_regex"].search(f"{entry.vendor} {entry.product}"))
 
+    @staticmethod
+    def _collect(rules: list[dict[str, Any]], roles: tuple[str, ...], framework: str) -> list[str]:
+        """Unión ordenada de los controles de unas reglas para unos papeles."""
+        found = {c for r in rules for role in roles for c in r.get(role, {}).get(framework, [])}
+        return sorted(found, key=_control_sort_key if framework == "iso27001" else str)
+
     @property
     def baseline(self) -> dict[str, list[str]]:
         """Controles transversales: los de las reglas que se aplican a TODAS las CVE.
@@ -243,32 +271,31 @@ class ControlMapper:
         Se separan de los específicos porque, al afectar a todo, siempre
         empatarían en cabeza de cualquier ranking sin aportar información.
         """
-        iso: set[str] = set()
-        csf: set[str] = set()
-        for rule in self.rules:
-            if rule["cuando"].get("siempre"):
-                iso.update(rule.get("iso27001", []))
-                csf.update(rule.get("csf2", []))
-        return {"iso27001": sorted(iso, key=_control_sort_key), "csf2": sorted(csf)}
+        common = [r for r in self.rules if r["cuando"].get("siempre")]
+        return {f: self._collect(common, ACTIONABLE_ROLES, f) for f in FRAMEWORKS}
+
+    @property
+    def notes(self) -> list[str]:
+        """Matices del mapeo que se publican con la metodología."""
+        return [r["nota"] for r in self.rules if r.get("nota")]
 
     def map(self, entry: KevEntry) -> dict[str, list[str]]:
-        """Controles de una CVE: todos y solo los específicos, más las reglas aplicadas."""
-        iso: set[str] = set()
-        csf: set[str] = set()
-        rules: list[str] = []
-        for rule in self.rules:
-            if self._matches(rule, entry):
-                iso.update(rule.get("iso27001", []))
-                csf.update(rule.get("csf2", []))
-                rules.append(rule["id"])
+        """Controles de una CVE y reglas que los justifican.
+
+        - ``<marco>``: accionables para quien usa el producto (con los transversales).
+        - ``<marco>_specific``: los anteriores sin los transversales.
+        - ``<marco>_origin``: causa del fallo, accionable solo para el fabricante.
+        """
+        matched = [r for r in self.rules if self._matches(r, entry)]
         base = self.baseline
-        return {
-            "iso27001": sorted(iso, key=_control_sort_key),
-            "csf2": sorted(csf),
-            "iso27001_specific": sorted(iso - set(base["iso27001"]), key=_control_sort_key),
-            "csf2_specific": sorted(csf - set(base["csf2"])),
-            "rules": rules,
-        }
+        result: dict[str, list[str]] = {}
+        for framework in FRAMEWORKS:
+            actionable = self._collect(matched, ACTIONABLE_ROLES, framework)
+            result[framework] = actionable
+            result[f"{framework}_specific"] = [c for c in actionable if c not in base[framework]]
+            result[f"{framework}_origin"] = self._collect(matched, ("origen",), framework)
+        result["rules"] = [r["id"] for r in matched]
+        return result
 
 
 def _control_sort_key(control: str) -> tuple[int, ...]:
@@ -471,6 +498,8 @@ def assess(
                 "csf2": controls["csf2"],
                 "iso27001_specific": controls["iso27001_specific"],
                 "csf2_specific": controls["csf2_specific"],
+                "iso27001_origin": controls["iso27001_origin"],
+                "csf2_origin": controls["csf2_origin"],
                 "rules": controls["rules"],
                 "nvd_url": f"https://nvd.nist.gov/vuln/detail/{entry.cve}",
             }
@@ -556,7 +585,13 @@ def build_risk_dataset(
             },
             "iso27001": aggregate_controls(rows, "iso27001_specific", mapper.iso_names),
             "csf2": aggregate_controls(rows, "csf2_specific", mapper.csf_names),
+            # Causa del fallo en el producto: solo accionable para quien lo desarrolla.
+            "origin": {
+                "iso27001": aggregate_controls(rows, "iso27001_origin", mapper.iso_names),
+                "csf2": aggregate_controls(rows, "csf2_origin", mapper.csf_names),
+            },
         },
+        "mapping_notes": mapper.notes,
         "cves": rows,
         "attribution": [
             "Vulnerabilidades explotadas: CISA Known Exploited Vulnerabilities Catalog.",

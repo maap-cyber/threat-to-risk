@@ -15,9 +15,23 @@
 #   oficial. Los textos de CSF 2.0 están resumidos.
 #
 # Cómo funciona:
-#   Cada regla tiene una condición ("cuando") y los controles que aporta.
+#   Cada regla tiene una condición ("cuando") y controles repartidos por PAPEL,
+#   visto desde la organización que USA el producto afectado:
+#     remedia:  elimina la exposición (parchear, retirar) o es necesario para hacerlo
+#     compensa: reduce la probabilidad o el impacto mientras no hay parche
+#     origen:   describe qué falló en el producto; solo es accionable para quien
+#               lo DESARROLLA (p. ej. A.8.28 Codificación segura)
+#
+#   Los rankings y las acciones del informe usan solo "compensa". "origen" se
+#   publica aparte. Los controles de la regla "siempre" son transversales.
 #   Una CVE recibe la UNIÓN de los controles de todas las reglas que cumple,
 #   y se guarda qué reglas se aplicaron (trazabilidad).
+#
+#   Las CVE cuya CWE no encaja en ninguna regla se quedan solo con los
+#   controles transversales: forzar una regla daría una precisión falsa.
+#
+#   "nota" (opcional) explica un matiz del mapeo y se publica en la web y en
+#   el informe.
 #
 #   Condiciones disponibles:
 #     siempre: true            -> se aplica a todas las CVE
@@ -27,7 +41,7 @@
 #                                 sobre "fabricante producto"
 # =============================================================================
 
-version: 1
+version: 2
 
 catalogo:
   iso27001:
@@ -74,73 +88,138 @@ reglas:
   - id: explotacion_activa
     descripcion: >-
       Toda CVE del KEV está siendo explotada: exige gestión de vulnerabilidades,
-      parcheo según el riesgo y saber si el producto está en el inventario.
+      saber si el producto está en el inventario y capacidad de detección.
     cuando: { siempre: true }
-    iso27001: ["A.8.8", "A.5.7", "A.5.9"]
-    csf2: ["ID.RA-01", "ID.RA-02", "ID.RA-08", "PR.PS-02", "ID.AM-02"]
+    remedia:
+      iso27001: ["A.8.8", "A.5.7", "A.5.9"]
+      csf2: ["ID.RA-01", "ID.RA-02", "ID.RA-08", "PR.PS-02", "ID.AM-02"]
+    compensa:                       # Detectar conviene ante cualquier explotación
+      iso27001: ["A.8.16"]
+      csf2: ["DE.CM-09"]
 
   - id: inyeccion
-    descripcion: Inyección de comandos, SQL o código.
-    cuando: { cwe: ["CWE-74", "CWE-77", "CWE-78", "CWE-89", "CWE-94", "CWE-95", "CWE-917", "CWE-1336"] }
-    iso27001: ["A.8.28", "A.8.29", "A.8.26"]
-    csf2: ["PR.PS-06"]
+    descripcion: Inyección de comandos, SQL, NoSQL, XML o código.
+    nota: >-
+      A.8.22 (segregación de redes) no evita la inyección ni la deserialización
+      insegura: limita hasta dónde llega el atacante desde el servidor comprometido.
+    cuando: { cwe: ["CWE-74", "CWE-77", "CWE-78", "CWE-89", "CWE-91", "CWE-94", "CWE-95", "CWE-116", "CWE-470", "CWE-611", "CWE-917", "CWE-943", "CWE-1336"] }
+    compensa:
+      iso27001: ["A.8.22"]
+      csf2: ["PR.IR-01"]
+    origen:
+      iso27001: ["A.8.28", "A.8.29", "A.8.26"]
+      csf2: ["PR.PS-06"]
 
   - id: corrupcion_memoria
     descripcion: Desbordamientos, uso tras liberación y otros errores de memoria.
-    cuando: { cwe: ["CWE-119", "CWE-120", "CWE-121", "CWE-122", "CWE-125", "CWE-190", "CWE-416", "CWE-476", "CWE-787", "CWE-843", "CWE-415"] }
-    iso27001: ["A.8.28", "A.8.7"]
-    csf2: ["PR.PS-06", "DE.CM-09"]
+    cuando: { cwe: ["CWE-119", "CWE-120", "CWE-121", "CWE-122", "CWE-125", "CWE-190", "CWE-415", "CWE-416", "CWE-476", "CWE-787", "CWE-824", "CWE-843"] }
+    # Sin "compensa" a propósito: el antimalware (A.8.7) puede ayudar en un puesto
+    # de trabajo, pero poco en una librería o un servidor.
+    origen:
+      iso27001: ["A.8.28", "A.8.29"]
+      csf2: ["PR.PS-06"]
 
-  - id: autenticacion
-    descripcion: Autenticación ausente o eludible, credenciales embebidas o débiles.
-    cuando: { cwe: ["CWE-287", "CWE-288", "CWE-290", "CWE-294", "CWE-306", "CWE-522", "CWE-640", "CWE-798", "CWE-1390"] }
-    iso27001: ["A.8.5", "A.5.17"]
-    csf2: ["PR.AA-01", "PR.AA-03"]
+  - id: elusion_autenticacion
+    descripcion: >-
+      El atacante se salta el inicio de sesión: ni una contraseña fuerte ni el MFA
+      lo impiden. Lo que ayuda es restringir quién alcanza el servicio.
+    cuando: { cwe: ["CWE-287", "CWE-288", "CWE-290", "CWE-294", "CWE-305", "CWE-306", "CWE-384", "CWE-420"] }
+    compensa:
+      iso27001: ["A.8.20", "A.8.22"]
+      csf2: ["PR.IR-01"]
+    origen:
+      iso27001: ["A.8.5", "A.8.26", "A.8.28"]
+      csf2: ["PR.PS-06"]
+
+  - id: credenciales_expuestas
+    descripcion: >-
+      Credenciales embebidas, débiles o mal protegidas: se pueden rotar y
+      reforzar con MFA.
+    cuando: { cwe: ["CWE-522", "CWE-640", "CWE-798", "CWE-1390", "CWE-1391"] }
+    compensa:
+      iso27001: ["A.5.17", "A.8.5"]
+      csf2: ["PR.AA-01", "PR.AA-03"]
+    origen:
+      iso27001: ["A.8.26", "A.8.28"]
+      csf2: ["PR.PS-06"]
 
   - id: control_acceso
     descripcion: Autorización incorrecta, escalada de privilegios o permisos indebidos.
-    cuando: { cwe: ["CWE-264", "CWE-266", "CWE-269", "CWE-276", "CWE-284", "CWE-285", "CWE-639", "CWE-732", "CWE-862", "CWE-863"] }
-    iso27001: ["A.8.2", "A.5.15"]
-    csf2: ["PR.AA-05"]
+    nota: >-
+      A.8.2 y A.5.15 (privilegios y control de acceso) reducen el daño de una
+      escalada de privilegios; ayudan menos cuando el fallo permite eludir la autorización.
+    cuando: { cwe: ["CWE-264", "CWE-266", "CWE-269", "CWE-276", "CWE-284", "CWE-285", "CWE-639", "CWE-732", "CWE-862", "CWE-863", "CWE-1220"] }
+    compensa:
+      iso27001: ["A.8.2", "A.5.15"]
+      csf2: ["PR.AA-05"]
+    origen:
+      iso27001: ["A.8.26", "A.8.28"]
+      csf2: ["PR.PS-06"]
 
   - id: ficheros_y_rutas
-    descripcion: Recorrido de rutas y subida de ficheros sin restricciones.
-    cuando: { cwe: ["CWE-22", "CWE-23", "CWE-35", "CWE-73", "CWE-434"] }
-    iso27001: ["A.8.28", "A.8.9"]
-    csf2: ["PR.PS-06", "PR.PS-01"]
+    descripcion: Recorrido de rutas, subida de ficheros y ficheros accesibles sin permiso.
+    cuando: { cwe: ["CWE-22", "CWE-23", "CWE-24", "CWE-35", "CWE-41", "CWE-73", "CWE-426", "CWE-434", "CWE-552"] }
+    compensa:                       # Permisos de escritura y ejecución en el servidor
+      iso27001: ["A.8.9"]
+      csf2: ["PR.PS-01"]
+    origen:
+      iso27001: ["A.8.28"]
+      csf2: ["PR.PS-06"]
 
   - id: deserializacion_validacion
     descripcion: Deserialización insegura y validación de entrada insuficiente.
     cuando: { cwe: ["CWE-20", "CWE-502"] }
-    iso27001: ["A.8.28", "A.8.26"]
-    csf2: ["PR.PS-06"]
+    compensa:
+      iso27001: ["A.8.22"]
+      csf2: ["PR.IR-01"]
+    origen:
+      iso27001: ["A.8.28", "A.8.26"]
+      csf2: ["PR.PS-06"]
 
-  - id: web
-    descripcion: XSS, CSRF, SSRF y redirecciones abiertas.
-    cuando: { cwe: ["CWE-79", "CWE-352", "CWE-601", "CWE-918"] }
-    iso27001: ["A.8.26", "A.8.28", "A.8.23"]
-    csf2: ["PR.PS-06", "PR.IR-01"]
+  - id: ssrf
+    descripcion: El servidor hace peticiones a donde decide el atacante (SSRF).
+    cuando: { cwe: ["CWE-918"] }
+    compensa:                       # Filtrar las conexiones salientes del servidor
+      iso27001: ["A.8.20", "A.8.22"]
+      csf2: ["PR.IR-01"]
+    origen:
+      iso27001: ["A.8.26", "A.8.28"]
+      csf2: ["PR.PS-06"]
+
+  - id: web_usuario
+    descripcion: XSS, CSRF y redirecciones abiertas, que dependen de la interacción de un usuario.
+    nota: >-
+      A.8.23 (filtrado web) solo protege en parte frente a XSS, CSRF y redirecciones:
+      el enlace malicioso puede apuntar a un sitio legítimo.
+    cuando: { cwe: ["CWE-79", "CWE-352", "CWE-601"] }
+    compensa:
+      iso27001: ["A.8.23"]
+    origen:
+      iso27001: ["A.8.26", "A.8.28"]
+      csf2: ["PR.PS-06"]
 
   - id: ransomware
     descripcion: >-
       CISA documenta su uso en campañas de ransomware: el impacto incluye
       cifrado y extorsión, así que entran en juego copias, respuesta y continuidad.
     cuando: { ransomware: true }
-    iso27001: ["A.8.13", "A.5.24", "A.5.26", "A.5.30"]
-    csf2: ["PR.DS-11", "RS.MI-01", "RS.MI-02", "RC.RP-03"]
+    compensa:
+      iso27001: ["A.8.13", "A.5.24", "A.5.26", "A.5.30"]
+      csf2: ["PR.DS-11", "RS.MI-01", "RS.MI-02", "RC.RP-03"]
 
   - id: dispositivo_perimetral
     descripcion: >-
       Dispositivos expuestos a Internet (VPN, cortafuegos, pasarelas,
       balanceadores): el vector favorito para el acceso inicial.
     cuando:
-      producto: '\bvpn\b|firewall|gateway|fortios|fortigate|fortiproxy|pan-os|globalprotect|netscaler|citrix adc|connect secure|policy secure|pulse secure|big-ip|\basa\b|firepower|sonicos|\bsma ?1\d\d\d?\b|\bedge ?router|ivanti|zyxel|\brouter'
-    iso27001: ["A.8.20", "A.8.22", "A.8.16"]
-    csf2: ["PR.IR-01", "DE.CM-01"]
+      producto: '\bvpn\b|firewall|gateway|fortios|fortigate|fortiproxy|fortiweb|expressway|check point|pan-os|globalprotect|netscaler|citrix adc|connect secure|policy secure|pulse secure|big-ip|\basa\b|firepower|sonicos|\bsma ?1\d\d\d?\b|\bedge ?router|ivanti|zyxel|\brouter'
+    compensa:
+      iso27001: ["A.8.20", "A.8.22"]
+      csf2: ["PR.IR-01", "DE.CM-01"]
 
   - id: navegador_cliente
     descripcion: Navegadores y motores web explotados mediante visitas a sitios maliciosos.
     cuando:
       producto: 'chrom(e|ium)|firefox|safari|webkit|internet explorer|\bv8\b'
-    iso27001: ["A.8.7", "A.8.23"]
-    csf2: ["PR.PS-02", "DE.CM-09"]
+    compensa:
+      iso27001: ["A.8.7", "A.8.23"]

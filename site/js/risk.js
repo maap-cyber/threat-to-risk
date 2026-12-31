@@ -4,7 +4,8 @@
  * Lee data/risk.json (generado por scripts/risk.py) y pinta:
  *   - indicadores del KEV;
  *   - la matriz de riesgo 5×5, cuyas celdas filtran la tabla;
- *   - los controles ISO 27001 / NIST CSF 2.0 más expuestos;
+ *   - los controles ISO 27001 / NIST CSF 2.0 que compensan el riesgo y, aparte,
+ *     los que describen la causa del fallo;
  *   - la tabla de vulnerabilidades priorizadas;
  *   - la metodología y el estado de las fuentes.
  *
@@ -129,6 +130,7 @@ function renderControls() {
   const { controls } = state.data;
   renderControlBars("controls-iso", controls.iso27001);
   renderControlBars("controls-csf", controls.csf2);
+  renderControlBars("controls-origin", controls.origin.iso27001);
   const iso = controls.baseline.iso27001.map((c) => `${c.id} ${c.name}`).join(", ");
   const csf = controls.baseline.csf2.map((c) => c.id).join(", ");
   $("controls-baseline").textContent =
@@ -187,6 +189,7 @@ function renderMethodology() {
     ["Nivel", m.nivel],
     ["Alcance", m.alcance],
     ["Mapeo a controles", "Indicativo y basado en reglas públicas (CWE, ransomware y tipo de producto): mappings/controles.yaml. No es un mapeo oficial."],
+    ["Matices del mapeo", d.mapping_notes.join(" ")],
     ["Colores", "Escala de un solo tono, legible con daltonismo, en lugar del semáforo rojo/verde, y siempre con el nivel escrito."],
     ["Fuentes", `${sources}. Catálogo KEV ${d.summary.kev_catalog_version ?? "–"} (${numberFmt.format(d.summary.kev_total)} entradas). Actualizado ${formatDate(d.generated_at)}.`],
   ];

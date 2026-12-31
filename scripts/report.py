@@ -108,7 +108,7 @@ def section_summary(risk: dict[str, Any], threats: dict[str, Any] | None) -> str
     if top_iso:
         c = top_iso[0]
         bullets.append(
-            f"Además de la gestión de vulnerabilidades, el control que concentra más riesgo es "
+            f"Además de parchear, el control compensatorio asociado a más riesgo es "
             f"**{md(c['id'])} {md(c['name'])}** "
             f"({plural(c['cves'], 'vulnerabilidad', 'vulnerabilidades')})."
         )
@@ -173,7 +173,7 @@ def section_actions(risk: dict[str, Any], threats: dict[str, Any] | None) -> str
     if top:
         actions.append(
             f"**Pedir al responsable de {md(top[0]['id'])} ({md(top[0]['name'])})** evidencia "
-            "de su eficacia: es el control específico con mayor riesgo acumulado esta semana."
+            "de su eficacia: es el control compensatorio asociado a más riesgo esta semana."
         )
     degraded = [n for n, st in risk["sources"].items() if st.get("status") != "ok"]
     if threats:
@@ -237,7 +237,7 @@ def section_cves(risk: dict[str, Any]) -> str:
         "CVSS",
         "Ransomware",
         "Plazo CISA",
-        "Controles ISO específicos",
+        "Controles ISO que compensan",
     ]
     shown = min(TOP_CVES, len(risk["cves"]))
     intro = f"Las {shown} vulnerabilidades con mayor riesgo inherente de la ventana:"
@@ -253,8 +253,9 @@ def section_controls(risk: dict[str, Any]) -> str:
     parts = [
         "## 5. Controles a reforzar",
         f"**Controles transversales** (aplican a todas las vulnerabilidades explotadas): "
-        f"{baseline} · CSF {baseline_csf}. Las tablas siguientes muestran el resto, "
-        "ordenados por el riesgo que concentran.",
+        f"{baseline} · CSF {baseline_csf}.",
+        "**Controles compensatorios:** reducen la probabilidad o el impacto mientras no se "
+        "aplica el parche. No lo sustituyen. Se ordenan por el riesgo al que están asociados.",
     ]
     for key, title in (("iso27001", "ISO/IEC 27001:2022 · Anexo A"), ("csf2", "NIST CSF 2.0")):
         rows = [
@@ -266,8 +267,19 @@ def section_controls(risk: dict[str, Any]) -> str:
         )
     parts.append(
         "El *riesgo acumulado* suma la puntuación (probabilidad × impacto) de las vulnerabilidades "
-        "asociadas a cada control: indica dónde una mejora reduce más riesgo."
+        "asociadas a cada control. Indica a cuánto riesgo afecta, no cuánto lo reduce."
     )
+    origin = risk["controls"]["origin"]["iso27001"]
+    if origin:
+        causes = ", ".join(
+            f"{md(c['id'])} {md(c['name'])} ({plural(c['cves'], 'CVE', 'CVE')})" for c in origin
+        )
+        parts.append(
+            "### Causa del fallo (para quien desarrolla software)\n\n"
+            f"{causes}.\n\n"
+            "Estos controles describen qué falló en el producto. Son accionables si la "
+            "organización desarrolla software, no si solo usa el producto afectado."
+        )
     return "\n\n".join(parts)
 
 
@@ -312,6 +324,7 @@ def section_methodology(risk: dict[str, Any], threats: dict[str, Any] | None) ->
         "- **Mapeo a controles:** indicativo y basado en reglas "
         "(CWE, ransomware y tipo de producto), "
         "no oficial. Las reglas son públicas en `mappings/controles.yaml`.",
+        *(f"- **Matiz del mapeo:** {md(note)}" for note in risk["mapping_notes"]),
         f"- **Estado de las fuentes:** {', '.join(sources)}.",
         "",
         "Fuentes y atribución: " + " ".join(md(a) for a in attribution),

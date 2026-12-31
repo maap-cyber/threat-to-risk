@@ -367,6 +367,9 @@ th { color: var(--text-secondary); font-weight: 500; }
 /* Controles */
 .controls-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem 1.5rem; }
 .baseline { margin: 1rem 0 0; color: var(--text-secondary); font-size: 0.85rem; }
+.origin { margin-top: 1rem; }
+.origin summary { cursor: pointer; color: var(--text-secondary); }
+.origin .panel-help { margin-top: 0.5rem; }
 
 /* Tabla de CVE */
 .cves-head { display: flex; justify-content: space-between; align-items: center; gap: 1rem; flex-wrap: wrap; }
